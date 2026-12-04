@@ -91,6 +91,9 @@ const readWhatsApp = (body) => {
         (value.contacts || []).find((c) => c.wa_id === waId)?.profile?.name || "";
 
       for (const message of value.messages) {
+        const photo = message.type === "image" ? message.image
+          : message.type === "document" && ["image/jpeg", "image/png"].includes(message.document?.mime_type)
+            ? message.document : null;
         events.push({
           channel: "whatsapp",
           externalId: message.from,
@@ -98,6 +101,7 @@ const readWhatsApp = (body) => {
           messageId: message.id,
           text: textOf(message),
           attachmentType: textOf(message) ? "" : attachmentTypeOf(message),
+          ...(photo && { whatsappMediaId: photo.id, caption: photo.caption }),
           displayName: nameOf(message.from),
           // On WhatsApp the id *is* the phone number, which is the one channel
           // where we can call the customer back without asking.

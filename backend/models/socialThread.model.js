@@ -26,6 +26,8 @@ const turnSchema = new mongoose.Schema(
     requestId: { type: String },
     agentEmail: { type: String },
     imageUrl: String,
+    whatsappMediaId: String,
+    whatsappMediaAccountId: String,
     platformMessageId: String,
     delivery: String,
     deliveryError: Number,

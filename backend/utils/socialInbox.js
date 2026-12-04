@@ -282,6 +282,8 @@ const SYSTEM_EXTRA = [
 export const handleInbound = async (event) => {
   const { channel, externalId, messageId } = event;
   if (!channel || !externalId) return { skipped: "malformed event" };
+  const isWhatsAppImage = channel === "whatsapp" && typeof event.whatsappMediaId === "string" &&
+    /^\d{1,32}$/.test(event.whatsappMediaId);
 
   /**
    * Upsert rather than find-then-create. Two messages sent a second apart
@@ -306,6 +308,29 @@ export const handleInbound = async (event) => {
   // answering twice is worse than answering late.
   if (messageId && thread.seenMessageIds.includes(messageId)) {
     return { skipped: "duplicate" };
+  }
+  if (isWhatsAppImage) {
+    const caption = typeof event.caption === "string" ? event.caption.trim().slice(0, 4000) : "";
+    const filter = { _id: thread._id, ...(messageId && { seenMessageIds: { $ne: messageId } }) };
+    const result = await SocialThread.updateOne(filter, {
+      $push: {
+        history: { $each: [{
+          role: "user", content: caption || "[image]", at: new Date(),
+          whatsappMediaId: event.whatsappMediaId, whatsappMediaAccountId: event.accountId,
+          platformMessageId: messageId,
+        }], $slice: -40 },
+        ...(messageId && { seenMessageIds: { $each: [messageId], $slice: -50 } }),
+      },
+      $inc: { messageCount: 1 },
+    });
+    if (!result.modifiedCount) return { skipped: "duplicate" };
+    if (thread.status === "closed") {
+      await SocialThread.updateOne({ _id: thread._id, status: "closed" }, {
+        $set: { status: thread.manualHandoff ? "human" : "bot" },
+      });
+    }
+    markRead(channel, messageId).catch(() => {});
+    return { handled: true, kind: "image" };
   }
   if (messageId) thread.seenMessageIds.push(messageId);
 

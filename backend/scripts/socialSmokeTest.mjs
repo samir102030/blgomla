@@ -97,6 +97,16 @@ if (!USE_REAL_DB) {
     async exists(filter) {
       return threads.some((d) => match(d, filter));
     },
+    async updateOne({ seenMessageIds, ...filter }, update) {
+      const doc = threads.find((d) => match(d, filter) && (!seenMessageIds || !d.seenMessageIds.includes(seenMessageIds.$ne)));
+      if (!doc) return { modifiedCount: 0 };
+      for (const [field, push] of Object.entries(update.$push || {})) {
+        doc[field] = [...doc[field], ...push.$each].slice(push.$slice);
+      }
+      for (const [field, amount] of Object.entries(update.$inc || {})) doc[field] += amount;
+      Object.assign(doc, update.$set || {});
+      return { modifiedCount: 1 };
+    },
     async findOne(filter) {
       return threads.find((d) => match(d, filter)) || null;
     },
@@ -370,6 +380,23 @@ console.log("\n2. Signature enforcement");
     body: tampered,
   });
   check("a forged signature is rejected", wrong.status === 403, `got ${wrong.status}`);
+}
+
+console.log("\nWhatsApp images persist their reference and caption");
+{
+  const from = "201001234568";
+  const image = waMessage(from, "", "image-only-fixture", {
+    type: "image", image: { id: "123456789", caption: "صورة الجهاز" },
+  });
+  const sentBefore = outbound().length;
+  await post("/api/social/webhook/meta", image);
+  await post("/api/social/webhook/meta", image);
+  const thread = await readThread({ channel: "whatsapp", externalId: from });
+  const turn = thread?.history?.[0];
+  check("one stored turn after redelivery", thread?.history.length === 1 && thread?.messageCount === 1);
+  check("stores the image id, sender account and caption", turn?.whatsappMediaId === "123456789" &&
+    turn?.whatsappMediaAccountId === "111222333" && turn?.content === "صورة الجهاز");
+  check("does not auto-reply to the image", outbound().length === sentBefore);
 }
 
 console.log("\n3. WhatsApp question → catalogue tool → reply");
