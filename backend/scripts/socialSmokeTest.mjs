@@ -85,6 +85,7 @@ if (!USE_REAL_DB) {
   const threads = [];
   stores.threads = threads;
   const SocialThread = {
+    async bulkWrite() {},
     async findOneAndUpdate(filter, update) {
       let doc = threads.find((d) => match(d, filter));
       if (!doc) {
@@ -104,6 +105,9 @@ if (!USE_REAL_DB) {
         doc[field] = [...doc[field], ...push.$each].slice(push.$slice);
       }
       for (const [field, amount] of Object.entries(update.$inc || {})) doc[field] += amount;
+      for (const [field, value] of Object.entries(update.$max || {})) {
+        if (doc[field] == null || doc[field] < value) doc[field] = value;
+      }
       Object.assign(doc, update.$set || {});
       return { modifiedCount: 1 };
     },
@@ -382,251 +386,38 @@ console.log("\n2. Signature enforcement");
   check("a forged signature is rejected", wrong.status === 403, `got ${wrong.status}`);
 }
 
-console.log("\nWhatsApp images persist their reference and caption");
+console.log("\n3. Receiving without any legacy assistant");
 {
-  const from = "201001234568";
-  const image = waMessage(from, "", "image-only-fixture", {
+  const text = waMessage("201001234567", "عندكم كاميرا هيكفيجن؟", "recorded-text");
+  const image = waMessage("201001234568", "", "recorded-image", {
     type: "image", image: { id: "123456789", caption: "صورة الجهاز" },
   });
-  const sentBefore = outbound().length;
-  await post("/api/social/webhook/meta", image);
-  await post("/api/social/webhook/meta", image);
-  const thread = await readThread({ channel: "whatsapp", externalId: from });
-  const turn = thread?.history?.[0];
-  check("one stored turn after redelivery", thread?.history.length === 1 && thread?.messageCount === 1);
-  check("stores the image id, sender account and caption", turn?.whatsappMediaId === "123456789" &&
-    turn?.whatsappMediaAccountId === "111222333" && turn?.content === "صورة الجهاز");
-  check("does not auto-reply to the image", outbound().length === sentBefore);
-}
-
-console.log("\n3. WhatsApp question → catalogue tool → reply");
-{
-  modelScript = [
-    useTool("search_products", { query: "hikvision camera" }),
-    say("عندنا كاميرا هيك فيجن 4 ميجا بـ 2400 جنيه ومتوفرة."),
+  const voice = waMessage("201001234567", "", "recorded-audio", { type: "audio" });
+  const before = outbound().length;
+  const callsBefore = modelCalls.length;
+  const requests = [
+    text, text, image, voice,
+    { object: "instagram", entry: [{ id: "ig-999", messaging: [
+      { sender: { id: "igsid-42" }, message: { mid: "ig-keep", text: "مرحباً" } },
+    ] }] },
+    { object: "page", entry: [{ id: "page-777", messaging: [
+      { sender: { id: "psid-42" }, message: { mid: "fb-keep", text: "Hello" } },
+      { sender: { id: "page-777" }, message: { mid: "fb-echo", text: "Our reply", is_echo: true } },
+    ] }] },
   ];
-  const res = await post(
-    "/api/social/webhook/meta",
-    waMessage("201001234567", "عندكم كاميرا هيكفيجن؟", "m1")
-  );
-  check("the webhook is acknowledged at once", res.status === 200, `got ${res.status}`);
-  await settle();
-
-  const wa = outbound((s) => s.url.includes("111222333/messages") && s.body.type === "text");
-  check("one WhatsApp reply went out", wa.length === 1, `${wa.length}`);
-  check("to the customer who wrote", wa[0]?.body.to === "201001234567");
-  check("carrying the price", String(wa[0]?.body.text?.body || "").includes("2400"));
-  check("with link previews off", wa[0]?.body.text?.preview_url === false);
-
-  const result = lastToolResult();
-  check("the catalogue tool answered the model", !!result?.[0]?.name, JSON.stringify(result));
-  const expectedUrl = USE_REAL_DB
-    ? `https://belgmla.com/product/${seededProduct._id}`
-    : "https://belgmla.com/product/6600aa11bb22cc33dd44ee55";
-  check("and handed it a finished product link", result?.[0]?.url === expectedUrl, result?.[0]?.url);
-
+  for (const body of requests) {
+    check("signed message acknowledged", (await post("/api/social/webhook/meta", body)).status === 200);
+  }
   const thread = await readThread({ channel: "whatsapp", externalId: "201001234567" });
-  check("a thread was opened", !!thread);
-  check("holding both turns", thread?.history.length === 2, `${thread?.history.length}`);
-  check("and the customer's name", thread?.displayName === "سمير");
-  check("still owned by the bot", thread?.status === "bot", thread?.status);
-}
-
-console.log("\n4. Redelivery of a message already answered");
-{
-  const before = outbound().length;
-  modelScript = [];
-  const res = await post(
-    "/api/social/webhook/meta",
-    waMessage("201001234567", "عندكم كاميرا هيكفيجن؟", "m1")
-  );
-  check("still acknowledged", res.status === 200);
-  await settle();
-  check("but answered only once", outbound().length === before, `${outbound().length - before} extra`);
-}
-
-console.log("\n5. Taking an order down");
-{
-  modelScript = [
-    useTool("capture_order", {
-      items: [{ label: "كاميرا هيك فيجن 4 ميجا", sku: "HIK-1043", quantity: 2, quotedPrice: 2400 }],
-      customerName: "سمير",
-      phone: "201001234567",
-      governorate: "القاهرة",
-      address: "المعادي",
-    }),
-    say("تمام، سجلت طلبك. زميلي هيكلمك يأكد التوفر والسعر النهائي."),
-  ];
-  await post("/api/social/webhook/meta", waMessage("201001234567", "عايز اتنين، ابعتهملي المعادي", "m2"));
-  await settle();
-
-  const lead = await readLead({ externalId: "201001234567" });
-  check("a lead was filed", !!lead);
-  check("with both units", lead?.items?.[0]?.quantity === 2, String(lead?.items?.[0]?.quantity));
-  check("and an estimate", lead?.estimatedTotal === 4800, String(lead?.estimatedTotal));
-  check("marked new, not an order", lead?.status === "new");
-}
-
-console.log("\n6. Refusing to file an empty order");
-{
-  const before = await countLeads();
-  modelScript = [
-    useTool("capture_order", { items: [] }),
-    say("محتاج أعرف الأول المنتج اللي محتاجه."),
-  ];
-  await post("/api/social/webhook/meta", waMessage("201009999999", "عايز اطلب", "m3"));
-  await settle();
-  check("no lead was created", (await countLeads()) === before);
-  check("and the model was told why", lastToolResult()?.saved === false, JSON.stringify(lastToolResult()));
-}
-
-console.log("\n7. Refusing to file an order with no way to call back");
-{
-  // On WhatsApp the sender id is the phone number, so a lead there always has
-  // a way to call back and is right to be filed. Instagram is where the guard
-  // bites: a scoped id is not a contact.
-  const before = await countLeads();
-  modelScript = [
-    useTool("capture_order", { items: [{ label: "كاميرا", quantity: 1 }] }),
-    say("تمام — ممكن رقم تليفونك عشان نأكد الطلب؟"),
-  ];
-  await post("/api/social/webhook/meta", {
-    object: "instagram",
-    entry: [
-      {
-        id: "ig-999",
-        messaging: [
-          { sender: { id: "igsid-77" }, recipient: { id: "ig-999" }, message: { mid: "ig-order", text: "عايز كاميرا" } },
-        ],
-      },
-    ],
-  });
-  await settle();
-  check("no lead was filed", (await countLeads()) === before);
-  check("because there is no phone and no address", /phone/.test(lastToolResult()?.reason || ""), lastToolResult()?.reason);
-
-  // And the same order on WhatsApp, where the number is known, does file.
-  modelScript = [
-    useTool("capture_order", { items: [{ label: "كاميرا", quantity: 1 }] }),
-    say("سجلت طلبك، هنكلمك نأكد."),
-  ];
-  await post("/api/social/webhook/meta", waMessage("201008888888", "عايز كاميرا", "m3b"));
-  await settle();
-  check("but on WhatsApp it does, using the sender's own number", !!(await readLead({ externalId: "201008888888" })));
-}
-
-console.log("\n8. Handing over to a person");
-{
-  modelScript = [
-    useTool("request_human", { reason: "شكوى في أوردر قديم" }),
-    say("آسف على ده. حد من الفريق هيرد عليك هنا حالاً."),
-  ];
-  await post("/api/social/webhook/meta", waMessage("201005555555", "عايز اكلم حد، الأوردر متأخر", "m4"));
-  await settle();
-
-  const thread = await readThread({ externalId: "201005555555" });
-  check("the thread is marked for a human", thread?.status === "human", thread?.status);
-  check("with the reason kept for the team", !!thread?.handoffReason);
-
-  const before = outbound().length;
-  modelScript = [];
-  await post("/api/social/webhook/meta", waMessage("201005555555", "في حد؟", "m5"));
-  await settle();
-  check("the bot then stays quiet", outbound().length === before, `${outbound().length - before} sends`);
-
-  const after = await readThread({ externalId: "201005555555" });
-  check("but keeps recording what is said", after?.history.length === 3, `${after?.history.length}`);
-}
-
-console.log("\n9. Instagram, through the same brain");
-{
-  const before = outbound((s) => s.url.includes("ig-999/messages")).length;
-  modelScript = [say("أهلاً بيك! بتدور على إيه؟")];
-  await post("/api/social/webhook/meta", {
-    object: "instagram",
-    entry: [
-      {
-        id: "ig-999",
-        messaging: [
-          { sender: { id: "igsid-42" }, recipient: { id: "ig-999" }, message: { mid: "ig1", text: "هاي" } },
-        ],
-      },
-    ],
-  });
-  await settle();
-
-  const ig = outbound((s) => s.url.includes("ig-999/messages"));
-  check("an Instagram reply went out", ig.length === before + 1, `${ig.length - before}`);
-  check("to the right person", ig.at(-1)?.body.recipient?.id === "igsid-42");
-  check("on its own thread", !!(await readThread({ channel: "instagram", externalId: "igsid-42" })));
-}
-
-console.log("\n10. Messenger, and our own echo");
-{
-  modelScript = [say("أهلاً! تحت أمرك.")];
-  await post("/api/social/webhook/meta", {
-    object: "page",
-    entry: [
-      {
-        id: "page-777",
-        messaging: [
-          { sender: { id: "psid-7" }, recipient: { id: "page-777" }, message: { mid: "fb1", text: "مساء الخير" } },
-        ],
-      },
-    ],
-  });
-  await settle();
-  check("Messenger got a reply", outbound().at(-1)?.url.includes("page-777/messages"));
-  check("marked as a response to them", outbound().at(-1)?.body.messaging_type === "RESPONSE");
-
-  const before = outbound().length;
-  modelScript = [];
-  await post("/api/social/webhook/meta", {
-    object: "page",
-    entry: [
-      {
-        id: "page-777",
-        messaging: [
-          {
-            sender: { id: "page-777" },
-            recipient: { id: "psid-7" },
-            message: { mid: "fb2", text: "أهلاً! تحت أمرك.", is_echo: true },
-          },
-        ],
-      },
-    ],
-  });
-  await settle();
-  check("our own echo is not answered", outbound().length === before, `${outbound().length - before}`);
-}
-
-console.log("\n11. A voice note");
-{
-  modelScript = [];
-  await post("/api/social/webhook/meta", {
-    object: "whatsapp_business_account",
-    entry: [
-      {
-        id: "waba-1",
-        changes: [
-          {
-            field: "messages",
-            value: {
-              metadata: { phone_number_id: "111222333" },
-              contacts: [{ wa_id: "201007777777", profile: { name: "عميل" } }],
-              messages: [{ from: "201007777777", id: "v1", type: "audio", audio: { id: "a1" } }],
-            },
-          },
-        ],
-      },
-    ],
-  });
-  await settle();
-  const reply = outbound().at(-1)?.body?.text?.body || "";
-  check("we said we cannot open it", reply.includes("مش قادر أفتحها"), reply.slice(0, 50));
-  check("without spending a model call", modelCalls.at(-1)?.messages?.at(-1)?.content !== "[audio]");
-  const thread = await readThread({ externalId: "201007777777" });
-  check("and the assistant remains available for the next text", thread?.status === "bot", thread?.status);
+  const photoThread = await readThread({ channel: "whatsapp", externalId: "201001234568" });
+  const ig = await readThread({ channel: "instagram", externalId: "igsid-42" });
+  const fb = await readThread({ channel: "messenger", externalId: "psid-42" });
+  check("records text and voice once", thread?.history.length === 2 && thread?.history[1]?.content === "[audio]");
+  check("stores the image ID and caption", photoThread?.history[0]?.whatsappMediaId === "123456789" &&
+    photoThread?.history[0]?.content === "صورة الجهاز");
+  check("still records Instagram and Messenger", ig?.history.length === 1 && fb?.history.length === 1);
+  check("no automated outbound messages", outbound().length === before);
+  check("no provider completion", modelCalls.length === callsBefore);
 }
 
 console.log("\n12. Delivery receipts are not messages");
@@ -669,31 +460,12 @@ console.log("\n13. Long replies are split, not truncated");
   check("a short reply is left alone", chunk("سعرها 2400 جنيه", 950).length === 1);
 }
 
-console.log("\n14. The website assistant is unchanged");
+console.log("\n14. Retired website assistant");
 {
-  // supportBrain grew an `extraTools` argument. The site's own assistant does
-  // not pass one, and must still be handed exactly the four tools it had.
-  const { answer } = await import("../utils/supportBrain.js");
-  modelScript = [say("الشحن ٦٠ جنيه ويوصل في ٢-٤ أيام.")];
   const before = modelCalls.length;
-  const result = await answer({ text: "الشحن بكام؟", user: null, history: [], lang: "ar" });
-  const call = modelCalls[before];
-  const names = (call?.tools || []).map((t) => t.name);
-  check("still exactly the four original tools", names.length === 4, names.join(","));
-  check(
-    "and the same ones",
-    ["recent_orders", "find_order", "search_products", "shipping_facts"].every((n) => names.includes(n)),
-    names.join(",")
-  );
-  check("no chat-only instruction leaked into the site prompt", !/messaging app/.test(call?.system || ""));
-  check("and it answered", !!result.text);
-
-  // Where the social path does pass them, they are added, not swapped in.
-  const socialCall = modelCalls.find((c) => (c.tools || []).some((t) => t.name === "capture_order"));
-  const socialNames = (socialCall?.tools || []).map((t) => t.name);
-  check("the chat path gets six", socialNames.length === 6, socialNames.join(","));
-  check("keeping the original four", socialNames.includes("search_products") && socialNames.includes("shipping_facts"));
-  check("and its own prompt", /messaging app/.test(socialCall?.system || ""));
+  const response = await post("/api/support/ask", { message: "اختبار", lang: "ar" });
+  check("rejects legacy assistant requests", response.status === 410);
+  check("does not invoke a model for the old web chat", modelCalls.length === before);
 }
 
 console.log("\n15. Status endpoint");
@@ -705,6 +477,7 @@ console.log("\n15. Status endpoint");
   );
   check("and the unwired one", body.channels.tiktok === false);
   check("and that signing is configured", body.signing === true);
+  check("reports both legacy providers disabled", body.legacyAutoReplies === false && body.brain === "disabled" && body.whatsappBrain === "disabled");
 }
 
 /* ─────────────────────────────── teardown ─────────────────────────────── */

@@ -18,7 +18,6 @@ import MobileTabBar from "./components/MobileTabBar";
 // ── Deferred (off the critical mobile path) ──
 // Chat widget, PWA install prompt, and analytics listener mount after first paint
 // so the home view's LCP isn't dragged down by socket.io / GA bootstrap.
-const GeneralSupportChat = lazy(() => import("./components/GeneralSupportChat"));
 const InstallPrompt = lazy(() => import("./components/InstallPrompt"));
 const RouteAnalytics = lazy(() => import("./components/RouteAnalytics"));
 const ExitIntentPopup = lazy(() => import("./components/ExitIntentPopup"));
@@ -261,7 +260,6 @@ function App() {
       <CompareBar />
       <FloatingActions />
       <Suspense fallback={null}>
-        <GeneralSupportChat />
         <InstallPrompt />
         <ExitIntentPopup />
         <SocialProofToast />

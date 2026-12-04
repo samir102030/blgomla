@@ -1,7 +1,6 @@
 import SocialThread from "../models/socialThread.model.js";
 import connectDB from "../config/db.js";
 import { handleInbound } from "../utils/socialInbox.js";
-import { whatsappUsesOpenAI } from "../utils/supportBrain.js";
 import {
   verifyMetaSignature,
   verifyRelaySignature,
@@ -280,18 +279,14 @@ export const receiveTikTok = async (req, res) => {
  * token is missing" without anyone having to read the deploy's env vars.
  */
 export const status = (req, res) => {
-  const defaultBrain = process.env.ANTHROPIC_API_KEY ? "claude" : process.env.GEMINI_API_KEY ? "gemini" : "rules";
+  const mode = "disabled";
+  res.set("Cache-Control", "no-store");
   res.json({
     success: true,
-    /*
-      Which brain is actually answering, not merely whether one is configured.
-      "rules" here is the whole explanation for a reply that reads like a
-      keyword match, and it was costing an afternoon to work that out by
-      staring at replies.
-    */
-    model: !!process.env.ANTHROPIC_API_KEY || !!process.env.GEMINI_API_KEY,
-    brain: defaultBrain,
-    whatsappBrain: whatsappUsesOpenAI() ? "openai" : defaultBrain,
+    model: mode !== "disabled",
+    brain: mode,
+    whatsappBrain: mode,
+    legacyAutoReplies: false,
     signing: !!process.env.META_APP_SECRET,
     channels: {
       whatsapp: channelReady("whatsapp"),

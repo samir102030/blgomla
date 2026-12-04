@@ -1,5 +1,4 @@
 import Message from "../models/message.model.js";
-import { answer } from "../utils/supportBrain.js";
 import { getOrCreateGeneralConversation } from "../utils/supportConversation.js";
 
 /** E.164 without the "+", the way wa.me wants it. */
@@ -10,43 +9,9 @@ const TRANSCRIPT_LIMIT = 1200;
 
 const asLang = (value) => (String(value).toLowerCase().startsWith("ar") ? "ar" : "en");
 
-/**
- * Ask the assistant something.
- *
- * Open to visitors as well as customers: most of what people ask before they
- * buy — is this in stock, what does shipping cost, can I return it — has no
- * account behind it, and putting a sign-in wall in front of those questions
- * loses the sale the assistant exists to save. What does need an account is
- * refused inside the tools, not here.
- */
-export const ask = async (req, res) => {
-  try {
-    const message = String(req.body?.message || "").trim();
-    if (!message) {
-      return res.status(400).json({ success: false, message: "message is required" });
-    }
-    if (message.length > 2000) {
-      return res.status(400).json({ success: false, message: "message is too long" });
-    }
-
-    const lang = asLang(req.body?.lang || "ar");
-    const history = Array.isArray(req.body?.history) ? req.body.history.slice(-10) : [];
-
-    const result = await answer({ text: message, user: req.user || null, history, lang });
-
-    return res.json({
-      success: true,
-      reply: result.text,
-      suggestions: result.suggestions || [],
-      handoff: !!result.handoff,
-      source: result.source || "rules",
-      signedIn: !!req.user,
-    });
-  } catch (error) {
-    console.error("support assistant ask failed:", error);
-    return res.status(500).json({ success: false, message: "assistant unavailable" });
-  }
-};
+export const ask = (_req, res) => res.status(410).json({
+  success: false, code: "LEGACY_ASSISTANT_DISABLED",
+});
 
 /**
  * Hand the conversation to a person.
