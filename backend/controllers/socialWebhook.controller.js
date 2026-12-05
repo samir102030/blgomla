@@ -91,6 +91,7 @@ const readWhatsApp = (body) => {
 
       for (const message of value.messages) {
         const photo = message.type === "image" ? message.image
+          : message.type === "sticker" ? message.sticker
           : message.type === "document" && ["image/jpeg", "image/png"].includes(message.document?.mime_type)
             ? message.document : null;
         events.push({
