@@ -1,22 +1,12 @@
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ChatBubbleLeftRightIcon } from "@heroicons/react/24/outline";
 
 const SCROLL_THRESHOLD = 320; // px — show the back-to-top button after this
 
-/**
- * Back to the top of the page, once there is a page to go back up.
- *
- * A WhatsApp button used to sit here too, always visible, as the shop's front
- * door for questions. It has moved into the support assistant, which answers
- * the question itself and opens WhatsApp — with the conversation attached —
- * only when it cannot. A visitor who wants a person still reaches one; they
- * just no longer have to start there.
- *
- * Sits above the page but below modals (z-30), so toasts / popups still
- * cover it.
- */
 const FloatingActions: React.FC = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const support = i18n.resolvedLanguage?.startsWith("ar") ? "شات الدعم" : "Support chat";
   const [showTop, setShowTop] = useState(false);
 
   useEffect(() => {
@@ -32,7 +22,11 @@ const FloatingActions: React.FC = () => {
 
   return (
     <>
-      {/* Sits above the support assistant's bubble, which holds the corner. */}
+      <a href="https://crm.belgmla.com/chat.html" target="_blank" rel="noopener noreferrer"
+        aria-label={support} title={support} style={{ bottom: "calc(1rem + var(--mobile-nav-h))" }}
+        className="fixed right-4 sm:right-6 z-30 grid h-12 w-12 place-items-center rounded-full bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] shadow-lg hover:shadow-xl">
+        <ChatBubbleLeftRightIcon className="h-6 w-6" aria-hidden="true" />
+      </a>
       <button
         type="button"
         onClick={scrollTop}

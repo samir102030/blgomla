@@ -1,6 +1,6 @@
 import SocialThread from "../models/socialThread.model.js";
 import connectDB from "../config/db.js";
-import { handleInbound } from "../utils/socialInbox.js";
+import { handleInbound, nileRelayEnabled } from "../utils/socialInbox.js";
 import {
   verifyMetaSignature,
   verifyRelaySignature,
@@ -279,7 +279,7 @@ export const receiveTikTok = async (req, res) => {
  * token is missing" without anyone having to read the deploy's env vars.
  */
 export const status = (req, res) => {
-  const mode = "disabled";
+  const mode = nileRelayEnabled() ? "nile-relay" : "disabled";
   res.set("Cache-Control", "no-store");
   res.json({
     success: true,
