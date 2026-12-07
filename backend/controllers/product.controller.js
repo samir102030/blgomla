@@ -1,3 +1,4 @@
+import { indexedCandidates, mergeIndexedCatalogue } from "../utils/catalogueIndex.js";
 import Product from "../models/product.model.js";
 import { catalogueRank, catalogueSearch, productSearchClauses } from "../utils/catalogueSearch.js";
 import {
@@ -19,6 +20,7 @@ import Notification from "../models/notification.model.js";
 import BrandRequest from "../models/brandRequest.model.js";
 import CategoryRequest from "../models/categoryRequest.model.js";
 import Order from "../models/order.model.js";
+import { productUnitPrice } from "../utils/collectionPricing.js";
 import { logEventSafe } from "./event.controller.js";
 import { logAudit, diff } from "../utils/audit.js";
 import { categoryFilterValue, pooledCategoryIds } from "../utils/categoryTree.js";
@@ -43,7 +45,7 @@ const loadSearchVocabulary = async () => {
   }
 };
 
-const buildSearchFilter = async (raw, { managed = false } = {}) => {
+const buildSearchFilter = async (raw, { managed = false, hybrid = false } = {}) => {
   const search = catalogueSearch(raw);
   if (!search.tokens.length && search.maxPrice === undefined) return null;
   const [departments, brands] = search.tokens.length ? await loadSearchVocabulary() : [];
@@ -51,7 +53,8 @@ const buildSearchFilter = async (raw, { managed = false } = {}) => {
   if (managed && /^[a-f\d]{24}$/i.test(String(raw).trim())) {
     clauses = [{ $or: [{ _id: new mongoose.Types.ObjectId(String(raw).trim()) }, { $and: clauses }] }];
   }
-  return { clauses, rank: catalogueRank(search), maxPrice: search.maxPrice };
+  const candidates = hybrid ? await indexedCandidates(raw, search, [departments, brands]) : [];
+  return { ...mergeIndexedCatalogue(clauses, catalogueRank(search), candidates), maxPrice: search.maxPrice };
 };
 
 const normalizeBulkPricing = (bulkPricing = []) => {
@@ -390,6 +393,7 @@ export const getSearchSuggestions = controllerWrapper(
   "getSearchSuggestions",
   async (req, res) => {
     const raw = String(req.query.q ?? req.query.search ?? "").trim();
+    if (process.env.CATALOGUE_SEARCH_ENGINE === "meili") res.set("Cache-Control", "no-store");
     // Require 2+ chars so a single letter doesn't scan the whole catalog.
     if (raw.length < 2) {
       return res
@@ -403,6 +407,8 @@ export const getSearchSuggestions = controllerWrapper(
       return res.status(200).json({ success: true, products: [], brands: [], categories: [] });
     }
     const vocabulary = await loadSearchVocabulary();
+    const candidates = await indexedCandidates(raw, search, vocabulary);
+    const { clauses, rank } = mergeIndexedCatalogue(productSearchClauses(search, ...vocabulary), catalogueRank(search), candidates);
 
     const productFilter = {
       isActive: true,
@@ -411,7 +417,7 @@ export const getSearchSuggestions = controllerWrapper(
       // Same rule as the full search: typing a name finds the product even
       // while its section is unpublished.
       audience: ANY_AUDIENCE,
-      $and: productSearchClauses(search, ...vocabulary),
+      $and: clauses,
       ...(search.maxPrice === undefined ? {} : { price: { $gt: 0, $lte: search.maxPrice } }),
     };
 
@@ -423,7 +429,7 @@ export const getSearchSuggestions = controllerWrapper(
     const [products, brands, categories] = await Promise.all([
       Product.aggregate([
         { $match: productFilter },
-        { $set: { relevance: catalogueRank(search) } },
+        { $set: { relevance: rank } },
         { $sort: { relevance: -1, soldCount: -1, rating: -1, _id: 1 } },
         { $limit: 6 },
         { $project: { name: 1, nameAr: 1, slug: 1, price: 1, salePercentage: 1, saleActive: 1, images: 1 } },
@@ -441,7 +447,7 @@ export const getSearchSuggestions = controllerWrapper(
       nameAr: p.nameAr,
       slug: p.slug,
       price: p.price,
-      salePrice: p.salePrice,
+      salePrice: productUnitPrice(p),
       saleActive: p.saleActive,
       image: p.images?.[0]?.url ?? null,
     }));
@@ -711,7 +717,8 @@ export const getStorefrontProducts = controllerWrapper(
       approvalStatus: "approved",
     };
 
-    const searchPlan = await buildSearchFilter(search);
+    if (search && process.env.CATALOGUE_SEARCH_ENGINE === "meili") res.set("Cache-Control", "no-store");
+    const searchPlan = await buildSearchFilter(search, { hybrid: !sortBy || sortBy === "relevance" });
     if (searchPlan?.clauses.length) query.$and = searchPlan.clauses;
     if (searchPlan) query.audience = ANY_AUDIENCE;
     // A category selected from the menu may be a branch rather than a leaf, and

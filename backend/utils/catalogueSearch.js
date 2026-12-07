@@ -125,7 +125,7 @@ export function catalogueRank(search) {
   const weight = (condition, score) => ({ $cond: [condition, score, 0] });
   return { $add: [
     ...(search.model ? [weight(onTitle(search.model), 100)] : []),
-    weight(match("sku", search.exact), 60),
+    weight(match("sku", search.exact), 180),
     weight(onTitle(search.exact), 40),
     ...(search.phrase ? [weight(onTitle(search.phrase), 20)] : []),
     ...search.tokens.map((regex) => weight(onTitle(regex), 3)),

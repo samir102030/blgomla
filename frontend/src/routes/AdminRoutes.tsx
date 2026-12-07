@@ -27,6 +27,7 @@ import PaymobChannelsPage from "../pages/admin/PaymobChannelsPage";
 import InventoryAlertsPage from "../pages/admin/InventoryAlertsPage";
 import StockRequestsPage from "../pages/admin/StockRequestsPage";
 import CustomerAnalyticsPage from "../pages/admin/CustomerAnalyticsPage";
+import CatalogueEnrichmentPage from "../pages/admin/CatalogueEnrichmentPage";
 import VisitorAnalyticsPage from "../pages/admin/VisitorAnalyticsPage";
 import QuotationsPage from "../pages/admin/QuotationsPage";
 import InstallationOrdersPage from "../pages/admin/InstallationOrdersPage";
@@ -189,6 +190,8 @@ const AdminRoutes: React.FC = () => {
             </RequirePermission>
           }
         />
+        {import.meta.env.VITE_CATALOGUE_ENRICHMENT === "1" &&
+          <Route path="/catalogue-enrichment" element={<RequirePermission perm="products.edit"><CatalogueEnrichmentPage /></RequirePermission>} />}
         <Route path="/inventory" element={<InventoryAlertsPage />} />
         <Route path="/stock-requests" element={<StockRequestsPage />} />
         <Route path="/customers" element={<CustomerAnalyticsPage />} />

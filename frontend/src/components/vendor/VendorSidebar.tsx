@@ -20,6 +20,7 @@ const VendorSidebar: React.FC<VendorSidebarProps> = ({ isOpen, onClose }) => {
       path: '/vendor',
       children: []
     },
+    ...(can('analytics.view') ? [{ title: 'Analytics', icon: ChartBarIcon, path: '/vendor/analytics', children: [] }] : []),
     {
       title: 'Store',
       icon: BuildingStorefrontIcon,

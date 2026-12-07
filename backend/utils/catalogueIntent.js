@@ -14,7 +14,7 @@ export function extractCatalogueIntent(normalized) {
   // Bigger semantic changes only apply to recognized shopping language. The
   // original exact-name and identifier paths remain intact for short queries.
   const conversational = /^(?:انا\s+)?(?:عايز|عاوز|محتاج|بدور علي|اريد|ممكن|i (?:want|need)|looking for)\s+/u;
-  const shopping = take(conversational);
+  const shopping = take(conversational) || /مناسب|ميزانيه طاقه|خارجيه تعمل|تسجيل.*يشغل|سويتش.*poe/u.test(remainder);
   const budget = /(?:under|up to|max(?:imum)?|اقل من|بحد اقصي|لحد|في حدود|بميزانيه|ميزانيتي)\s+([0-9]{1,8})(?:\s*(?:egp|جنيه))?(?=[\s؟?!،,.]|$)/gu;
   const amounts = [...remainder.matchAll(budget)];
   if (amounts.length === 1) {
@@ -26,13 +26,16 @@ export function extractCatalogueIntent(normalized) {
     remainder = remainder.replace(/[.،؟!?,]+(?=\s|$)/gu, " ");
     if (take(/(?:جهاز\s+تسجيل|record(?:ing)? device|video recorder)(?=[\s،؟]|$)/u)) {
       remainder = "recorder " + remainder;
-      take(/(?:يشغل|يدعم|for|supports?)\s+(\d{1,2})\s*(?:كامير[اهت]+|cameras?)(?=[\s،؟]|$)/u,
+      take(/(?:يشغل|يدعم|for|supports?|مناسب\s*ل)\s*(\d{1,2})\s*(?:كامير[اهت]+|cameras?)(?=[\s،؟]|$)/u,
         ([, value]) => { filters.channels = Number(value); });
       take(/(?:^|\s)(\d{1,2}(?:\.\d)?)\s*(?:ميجا|megapixels?|mp)(?=[\s،؟]|$)/u,
         ([, value]) => { filters.resolution = Number(value); });
     } else if (/سويتش|\bswitch\b/u.test(remainder)) {
-      take(/(?:يشغل|يدعم|for|supports?)\s+(\d{1,2})\s*(?:كامير[اهت]+|cameras?)(?:\s+ip)?(?=[\s،؟]|$)/u,
+      take(/(?:يشغل|يدعم|for|supports?|مناسب\s*ل)\s*(\d{1,2})\s*(?:كامير[اهت]+|cameras?)(?:\s+ip)?(?=[\s،؟]|$)/u,
         ([, value]) => { filters.minPorts = Number(value); usages.push("ip_camera_network"); });
+      if (take(/(?:^|\s)(?:poe|باور اوفر ايثرنت)(?=\s|$)/u)) filters.poe = true;
+      take(/(?:يدعم\s+)?(?:ميزانيه طاقه|power budget)\s*(?:لا تقل عن|at least)?\s*(\d{1,4})\s*(?:وات|w)(?=\s|$)/u,
+        ([, value]) => { filters.minPowerWatts = Number(value); filters.poe = true; });
     } else if (take(/(?:جهاز\s+بصم[هه]|fingerprint attendance)(?=[\s،؟]|$)/u)) {
       remainder = "attendance " + remainder;
       take(/(?:^|\s)(\d{1,5})\s*(?:موظف(?:ين)?|employees?)(?=[\s،؟]|$)/u,
@@ -44,7 +47,11 @@ export function extractCatalogueIntent(normalized) {
     } else if (/كامير|\bcameras?\b/u.test(remainder)) {
       if (take(/(?:^|\s)(?:للمحل|لمحل|for (?:my|a) shop)(?=[\s،؟]|$)/u)) usages.push("shop");
       if (take(/(?:تسجل|تسجيل|records?)\s+(?:صوت\s*و\s*صوره|audio and video)(?=[\s،؟]|$)/u)) filters.audio = true;
+      if (take(/(?:^|\s)(?:مراقبه\s+)?(?:خارجيه|خارجي|outdoor)(?=\s|$)/u)) filters.outdoor = true;
+      if (take(/(?:^|\s)(?:تعمل\s+بالليل|رويه\s+ليليه|night vision)(?=\s|$)/u)) filters.nightVision = true;
       if (take(/(?:^|\s)(?:واي\s*فاي|wifi|wi-fi)(?=[\s،؟]|$)/u)) filters.wifi = true;
+    } else if (/لابتوب|\blaptop\b/u.test(remainder)) {
+      if (take(/(?:^|\s)(?:مناسب\s+)?(?:للجيمز|للالعاب|gaming)(?=\s|$)/u)) filters.gaming = true;
     }
   }
   return { terms: remainder.replace(/[؟?!،]+/gu, " ").trim(), filters, usages };
@@ -65,6 +72,24 @@ export function catalogueIntentClauses(filters, departments = []) {
       { attributes: { $elemMatch: { name: /audio|microphone|مايك|صوت/i, value: /^(?:yes|supported|built.in|نعم|مدمج)$/i } } });
     clauses.push({ $nor: searchFields(/\b(?:no audio|without (?:a )?mic(?:rophone)?)\b|بدون صوت/i) });
   }
+  if (filters.poe) {
+    add(...searchFields(/\bpoe(?:\+{1,2})?(?=$|[^a-z0-9])|802\.3(?:af|at|bt)/i),
+      { attributes: { $elemMatch: { name: /poe|power over ethernet/i, value: /^(?:yes|supported|802\.3(?:af|at|bt))$/i } } });
+    clauses.push({ $nor: searchFields(/\b(?:no|non[- ]?|without)\s*poe\b|بدون\s*poe/i) });
+  }
+  if (filters.minPowerWatts > 0) {
+    clauses.push({ $expr: { $anyElementTrue: { $map: {
+      input: { $ifNull: ["$attributes", []] }, as: "spec",
+      in: { $and: [
+        { $regexMatch: { input: { $ifNull: ["$$spec.name", ""] }, regex: "^(poe power budget|poe budget|ميزانية طاقة poe)$", options: "i" } },
+        { $gte: [{ $convert: { input: { $trim: { input: { $ifNull: ["$$spec.value", ""] }, chars: " Ww" } },
+          to: "double", onError: 0, onNull: 0 } }, filters.minPowerWatts] },
+      ] },
+    } } } });
+  }
+  if (filters.outdoor) add(...searchFields(/\boutdoor\b|\bip6[5-9]\b|خارجي/i));
+  if (filters.nightVision) add(...searchFields(/\b(?:night vision|infrared|smart ir)\b|رؤيه ليليه|رؤية ليلية/i));
+  if (filters.gaming) add(...searchFields(/\bgaming\b|جيمنج|للالعاب|للألعاب/i));
   if (filters.wifi) add(...searchFields(/\bwi[- ]?fi\b|واي\s*فاي/i));
   if (filters.networkCable) {
     const cableCategories = departments.filter(row => /network cables?|كابلات شبك[هة]/i.test(`${row.name ?? ""} ${row.nameAr ?? ""}`)).map(row => row._id);

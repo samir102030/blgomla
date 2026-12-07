@@ -4,6 +4,7 @@ import cookieParser from "cookie-parser";
 import cors from "cors";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
+import { observeRuntime } from "./utils/runtimeMetrics.js";
 import connectDB from "./config/db.js";
 import { createDatabaseHealth } from "./utils/databaseHealth.js";
 import systemRoutes from "./routes/system.route.js";
@@ -46,6 +47,7 @@ const database = createDatabaseHealth({
 void database.ensure().catch(() => {});
 
 const app = express();
+app.use(observeRuntime);
 
 // Vercel puts the function behind its edge proxy, so req.ip is the proxy's
 // address unless we trust one hop. Without this every visitor shares a single
@@ -145,7 +147,7 @@ app.use(cookieParser());
 const healthIdentity = () => ({
   service: "blgomla-api",
   uptime: Math.round(process.uptime()),
-  commit: (process.env.VERCEL_GIT_COMMIT_SHA || "unknown").slice(0, 7),
+  commit: (process.env.VERCEL_GIT_COMMIT_SHA || process.env.BELGMLA_REVISION || "unknown").slice(0, 7),
   env: process.env.VERCEL_ENV || "local",
   ts: new Date().toISOString(),
 });

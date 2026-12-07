@@ -1,3 +1,4 @@
+import { supportKnowledgeTool } from "./supportKnowledge.js";
 import { relatedTrainingExamples, trainingKey } from "./inboxTraining.js";
 /**
  * What the support assistant says back.
@@ -1331,9 +1332,9 @@ const answerWithGemini = async ({
 export const whatsappUsesOpenAI = () =>
   process.env.WHATSAPP_AI_PROVIDER === "openai" && Boolean(process.env.OPENAI_API_KEY);
 
-const answerWithOpenAI = async ({ text, user, history = [], lang, extraTools, systemExtra, signal }) => {
-  const model = process.env.OPENAI_WHATSAPP_MODEL || "gpt-5-mini";
-  const specs = [...TOOL_SPECS, ...extraTools.map((tool) => tool.spec)];
+const answerWithOpenAI = async ({ text, user, history = [], lang, extraTools, systemExtra, signal, allowedTools, channel }) => {
+  const model = (channel === "website" ? process.env.OPENAI_WEB_MODEL : process.env.OPENAI_WHATSAPP_MODEL) || "gpt-5-mini";
+  const specs = [...TOOL_SPECS.filter(tool => !allowedTools || allowedTools.includes(tool.name)), ...extraTools.map((tool) => tool.spec)];
   const extras = Object.fromEntries(extraTools.map((tool) => [tool.spec.name, tool.run]));
   const tools = specs.map((spec) => ({
     type: "function",
@@ -1453,6 +1454,17 @@ const contextualTechnicalAnswer = ({ text, history = [], lang }) => {
   };
 };
 
+const providers = {
+  openai: { enabled: () => Boolean(process.env.OPENAI_API_KEY), answer: answerWithOpenAI },
+  anthropic: { enabled: hasClaude, answer: answerWithModel },
+  gemini: { enabled: hasGemini, answer: answerWithGemini },
+};
+
+export const websiteModelProvider = () => {
+  const name = process.env.SUPPORT_WEB_PROVIDER || "anthropic";
+  return ["anthropic", "openai"].includes(name) && providers[name].enabled() ? name : null;
+};
+
 export const answer = async ({
   text,
   user,
@@ -1523,8 +1535,10 @@ export const answer = async ({
   }
 
   const useOpenAI = ["whatsapp", "messenger", "instagram"].includes(channel) && whatsappUsesOpenAI();
-  const engine = useOpenAI ? answerWithOpenAI : hasClaude() ? answerWithModel : !modelOnly && hasGemini() ? answerWithGemini : null;
-  const theirs = !useOpenAI && !hasClaude() && intent === "order";
+  const providerName = channel === "website" && modelOnly ? websiteModelProvider()
+    : useOpenAI ? "openai" : hasClaude() ? "anthropic" : !modelOnly && hasGemini() ? "gemini" : null;
+  const engine = providerName ? providers[providerName].answer : null;
+  const theirs = providerName === "gemini" && intent === "order";
 
   if (engine && !theirs) {
     try {
@@ -1533,8 +1547,9 @@ export const answer = async ({
         user,
         history,
         lang,
-        extraTools,
+        extraTools: [...extraTools, supportKnowledgeTool],
         allowedTools,
+        channel,
         systemExtra,
         signal: modelTimeoutMs ? AbortSignal.timeout(modelTimeoutMs) : undefined,
       });

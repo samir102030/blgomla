@@ -1,6 +1,6 @@
 import Product from "../models/product.model.js";
 import { productUnitPrice } from "./collectionPricing.js";
-import supportBrain from "./supportBrain.js";
+import supportBrain, { websiteModelProvider } from "./supportBrain.js";
 import { SITE_URL } from "./supportTools.js";
 
 const privateText = /[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:[+٠-٩0-9][\s().-]*){8,}/iu;
@@ -40,7 +40,7 @@ const detailsTool = {
 };
 
 export function makeWebsiteConsultant({
-  available = () => process.env.SUPPORT_WEB_ENABLED === "1" && supportBrain.hasClaude(),
+  available = () => process.env.SUPPORT_WEB_ENABLED === "1" && Boolean(websiteModelProvider()),
   answer = supportBrain.answer,
 } = {}) {
   return async (req, res) => {
@@ -80,7 +80,7 @@ export function makeWebsiteConsultant({
         modelOnly: true,
         systemExtra: "No account or order data is available in website chat. For product comparisons and compatibility use confirmed attributes from tools. Ask for missing model or specification. For unresolved support, returns or complaints, refer to /contact. Never infer private details, discounts or store policy.",
       });
-      if (result?.source === "model" && result.text) {
+      if (["model", "openai"].includes(result?.source) && result.text) {
         return res.json({ reply: result.text.slice(0, 2000), source: result.source });
       }
     } catch {

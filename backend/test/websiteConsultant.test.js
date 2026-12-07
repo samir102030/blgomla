@@ -29,7 +29,7 @@ test("website provider request omits account tools and filters private history",
   t.mock.method(globalThis, "fetch", async (url, opts) => {
     assert.equal(url, "https://api.anthropic.com/v1/messages");
     const payload = JSON.parse(opts.body);
-    assert.deepEqual(payload.tools.map(tool => tool.name), ["search_products", "shipping_facts", "public_product_details"]);
+    assert.deepEqual(payload.tools.map(tool => tool.name), ["search_products", "shipping_facts", "public_product_details", "technical_references"]);
     assert(!JSON.stringify(payload).includes("fixture@example.test"));
     if (round++ === 0) {
       return Response.json({ content: [{ type: "tool_use", id: "tool_example", name: "public_product_details", input: { sku: "" } }] });

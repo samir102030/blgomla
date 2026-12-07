@@ -592,7 +592,7 @@ export const googleSignIn = controllerWrapper("googleSignIn", async (req, res) =
     });
   }
   if (!process.env.GOOGLE_CLIENT_ID) {
-    return res.status(500).json({
+    return res.status(503).json({
       success: false,
       message: "Google Sign-In is not configured on the server",
     });

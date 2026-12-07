@@ -62,6 +62,7 @@ export default function connectDB() {
         connectTimeoutMS: 8000,
         socketTimeoutMS: 45000,
         maxPoolSize: 5,
+        waitQueueTimeoutMS: 2500,
         minPoolSize: 0,
         maxIdleTimeMS: 30000,
         retryWrites: true,

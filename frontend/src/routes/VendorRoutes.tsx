@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from "react-router-dom";
+import VendorAnalyticsPage from "../pages/vendor/VendorAnalyticsPage";
 import VendorDashboard from "../pages/vendor/VendorDashboard";
 import VendorProductManagement from "../pages/vendor/VendorProductManagement";
 import VendorStoreManagement from "../pages/vendor/VendorStoreManagement";
@@ -17,6 +18,9 @@ export default function VendorRoutes() {
     <VendorLayout>
       <Routes>
         <Route path="/" element={<VendorDashboard />} />
+        <Route path="analytics" element={<RequirePermission perm="analytics.view"><VendorAnalyticsPage /></RequirePermission>} />
+        <Route path="analytics/sales" element={<Navigate to="/vendor/analytics" replace />} />
+        <Route path="analytics/products" element={<Navigate to="/vendor/analytics" replace />} />
         <Route path="store" element={<VendorStoreManagement />} />
         <Route path="products" element={<VendorProductManagement key="products" />} />
         <Route path="products/add" element={

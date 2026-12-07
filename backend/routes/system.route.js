@@ -26,6 +26,7 @@ import questionRoutes from "./question.route.js";
 import shippingRoutes from "./shipping.route.js";
 import accurateRoutes from "./accurate.route.js";
 import opsRoutes from "../modules/ops/routes.js";
+import enrichmentRoutes from "./enrichment.route.js";
 import subscriberRoutes from "./subscriber.route.js";
 import socialProofRoutes from "./socialProof.route.js";
 import mosaicCardRoutes from "./mosaicCard.route.js";
@@ -46,6 +47,7 @@ const router = express.Router();
 
 router.use("/home-feed", homeFeedRoutes);
 router.use("/products", productsRoutes);
+router.use("/catalogue-enrichment", enrichmentRoutes);
 router.use("/users", usersRoutes);
 router.use("/brands", brandsRoutes);
 router.use("/categories", categoriesRoutes);
