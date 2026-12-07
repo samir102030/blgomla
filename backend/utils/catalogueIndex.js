@@ -50,7 +50,7 @@ export function createMeiliClient({ origin, key, index, timeout = 300 }) {
 let retryAfter = 0;
 export async function indexedCandidates(raw, search, vocabulary, timing) {
   if (process.env.CATALOGUE_SEARCH_ENGINE !== "meili" || Date.now() < retryAfter ||
-      !search.tokens.length || search.model || search.technical.some(Boolean) ||
+      !search.tokens.length || search.model || search.referenceExact || search.technical.some(Boolean) ||
       Object.keys(search.intent.filters).length || search.intent.usages.length) return [];
 
   let hits;

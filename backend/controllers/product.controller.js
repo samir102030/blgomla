@@ -1,3 +1,4 @@
+import { catalogueFacets } from "../utils/catalogueFacets.js";
 import { catalogueTiming } from "../utils/catalogueTiming.js";
 import { indexedCandidates, mergeIndexedCatalogue } from "../utils/catalogueIndex.js";
 import Product from "../models/product.model.js";
@@ -803,45 +804,21 @@ export const getStorefrontProducts = controllerWrapper(
     const filterForAggregation = castFilter.audience === undefined
       ? { ...castFilter, ...HIDE_ELECTRONICS }
       : castFilter;
-    const mongoDone = timing.start("mongo_listing");
-    const result = rank
-      ? await paginateProducts({ filter: filterForAggregation, sort: sortOption, rank, page, limit })
-      : await paginateQuery(page, limit, mongooseQuery);
-
-    mongoDone();
     const facetsDone = timing.start("mongo_facets");
-
-    // Get facets (available filters) in parallel
-    const [brandFacets, categoryFacets, priceRange] = await Promise.all([
-      Product.aggregate([
-        { $match: filterForAggregation },
-        { $group: { _id: "$brand", count: { $sum: 1 } } },
-        { $match: { _id: { $ne: null } } },
-      ]),
-      Product.aggregate([
-        { $match: filterForAggregation },
-        { $group: { _id: "$category", count: { $sum: 1 } } },
-        { $match: { _id: { $ne: null } } },
-      ]),
-      Product.aggregate([
-        { $match: filterForAggregation },
-        { $group: { _id: null, min: { $min: "$price" }, max: { $max: "$price" } } },
-      ]),
+    const summary = catalogueFacets(filterForAggregation).finally(facetsDone);
+    const totalCount = summary.then(result => result.total);
+    const mongoDone = timing.start("mongo_listing");
+    const [result, { facets }] = await Promise.all([
+      rank
+        ? paginateProducts({ filter: filterForAggregation, sort: sortOption, rank, page, limit, totalCount, onListingComplete: mongoDone })
+        : paginateQuery(page, limit, mongooseQuery, true, totalCount).finally(mongoDone),
+      summary,
     ]);
 
-    facetsDone();
     if (search && result.total === 0) {
       logEventSafe({ type: "search_no_results", query: String(search) });
     }
-
-    timing.send({
-      ...result,
-      facets: {
-        brands: brandFacets,
-        categories: categoryFacets,
-        priceRange: priceRange[0] || { min: 0, max: 0 },
-      },
-    });
+    timing.send({ ...result, facets });
   }
 );
 

@@ -21,12 +21,15 @@ if (process.env.STRIPE_SECRET_KEY) {
 export const createStripePaymentIntent = async (amount, currency = "egp", metadata = {}) => {
   if (!stripe) throw new Error("Stripe is not configured");
 
+  const minorUnits = Math.round(amount * 100);
   const paymentIntent = await stripe.paymentIntents.create({
-    amount: Math.round(amount * 100), // Convert to smallest unit (piasters for EGP)
+    amount: minorUnits,
     currency,
     metadata,
     automatic_payment_methods: { enabled: true },
-  });
+  }, metadata.orderId ? {
+    idempotencyKey: `order:${metadata.orderId}:${currency.toLowerCase()}:${minorUnits}`,
+  } : undefined);
 
   return {
     clientSecret: paymentIntent.client_secret,

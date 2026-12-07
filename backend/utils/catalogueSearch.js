@@ -67,9 +67,19 @@ const pattern = (term) => {
   return names.join("|");
 };
 
+// These are catalogue lookups, so extract an exact product reference only.
+const referenceRequest = [
+  /^(?:سعر|مواصفات)\s+(.+)$/u,
+  /^هل\s+(.+?)\s+متوفر$/u,
+  /^(.+?)\s+(?:price|specs|in stock)$/u,
+];
+
 export function catalogueSearch(raw, { autocomplete = false } = {}) {
   const text = fold(raw);
   const intent = extractCatalogueIntent(text);
+  const reference = Object.keys(intent.filters).length || intent.usages.length ? null
+    : referenceRequest.map(pattern => pattern.exec(intent.terms)?.[1]).find(Boolean);
+  const referenceExact = reference ? new RegExp(`^${termPattern(reference.trim())}$`, "iu") : null;
   let spaced = intent.terms;
   for (const group of brandTerms) {
     for (const alias of [...group].sort((a, b) => b.length - a.length)) {
@@ -90,6 +100,7 @@ export function catalogueSearch(raw, { autocomplete = false } = {}) {
     technical: distinct.map(value => isModel(value) || /^\d+(?:mp|gb|tb|port|ch|w|mm)$/i.test(value)),
     phrase: words.length ? word(words.slice(0, 6).map(pattern).join("\\s+")) : null,
     model,
+    referenceExact,
     maxPrice: intent.filters.maxPrice,
     intent,
     exact: new RegExp(`^${escape(text)}$`, "i"),
@@ -114,7 +125,18 @@ export function productSearchClauses(search, departments = [], brands = [], { in
       ...(includeDescription || search.technical[index] ? [{ description: token }, { descriptionAr: token }] : []),
     ] };
   });
-  return [...lexical, ...catalogueIntentClauses(search.intent.filters, departments)];
+  const technical = catalogueIntentClauses(search.intent.filters, departments);
+  if (!lexical.length) return technical;
+  const labelIds = entries => entries.filter(row => [row.name, row.nameAr].some(name =>
+    name && search.exact.test(fold(name)))).map(row => row._id);
+  const category = labelIds(departments);
+  const brand = labelIds(brands);
+  const alternatives = [
+    ...(category.length ? [{ category: { $in: category } }] : []),
+    ...(brand.length ? [{ brand: { $in: brand } }] : []),
+    ...(search.referenceExact ? [{ name: search.referenceExact }, { nameAr: search.referenceExact }, { sku: search.referenceExact }] : []),
+  ];
+  return [...(alternatives.length ? [{ $or: [{ $and: lexical }, ...alternatives] }] : lexical), ...technical];
 }
 
 export function catalogueRank(search) {
@@ -127,6 +149,7 @@ export function catalogueRank(search) {
     ...(search.model ? [weight(onTitle(search.model), 100)] : []),
     weight(match("sku", search.exact), 180),
     weight(onTitle(search.exact), 40),
+    ...(search.referenceExact ? [weight(match("sku", search.referenceExact), 180), weight(onTitle(search.referenceExact), 45)] : []),
     ...(search.phrase ? [weight(onTitle(search.phrase), 20)] : []),
     ...search.tokens.map((regex) => weight(onTitle(regex), 3)),
   ] };

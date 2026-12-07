@@ -1,3 +1,4 @@
+import { systemStatus } from "./utils/systemStatus.js";
 import dotenv from "dotenv";
 import express from "express";
 import cookieParser from "cookie-parser";
@@ -231,6 +232,11 @@ const migrationLimiter = rateLimit({
 });
 
 app.use(limiter);
+app.get("/api/v1/system-status", async (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  const result = await systemStatus(database, healthIdentity());
+  return res.status(result.ok ? 200 : 503).json(result);
+});
 // A string prefix rather than the regex above: app.use() treats a RegExp
 // differently across Express majors, and this mount has to be exact.
 app.use("/api/upload/migration", migrationLimiter);
