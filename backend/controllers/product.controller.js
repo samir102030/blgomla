@@ -1,3 +1,4 @@
+import { catalogueTiming } from "../utils/catalogueTiming.js";
 import { indexedCandidates, mergeIndexedCatalogue } from "../utils/catalogueIndex.js";
 import Product from "../models/product.model.js";
 import { catalogueRank, catalogueSearch, productSearchClauses } from "../utils/catalogueSearch.js";
@@ -45,16 +46,25 @@ const loadSearchVocabulary = async () => {
   }
 };
 
-const buildSearchFilter = async (raw, { managed = false, hybrid = false } = {}) => {
+const buildSearchFilter = async (raw, { managed = false, hybrid = false, timing } = {}) => {
+  const intentDone = timing?.start("intent");
   const search = catalogueSearch(raw);
+  intentDone?.();
   if (!search.tokens.length && search.maxPrice === undefined) return null;
+  const vocabularyDone = timing?.start("vocabulary");
   const [departments, brands] = search.tokens.length ? await loadSearchVocabulary() : [];
+  vocabularyDone?.();
+  const filtersDone = timing?.start("match_plan");
   let clauses = productSearchClauses(search, departments, brands, { includeDescription: managed });
   if (managed && /^[a-f\d]{24}$/i.test(String(raw).trim())) {
     clauses = [{ $or: [{ _id: new mongoose.Types.ObjectId(String(raw).trim()) }, { $and: clauses }] }];
   }
-  const candidates = hybrid ? await indexedCandidates(raw, search, [departments, brands]) : [];
-  return { ...mergeIndexedCatalogue(clauses, catalogueRank(search), candidates), maxPrice: search.maxPrice };
+  filtersDone?.();
+  const candidates = hybrid ? await indexedCandidates(raw, search, [departments, brands], timing) : [];
+  const rankingDone = timing?.start("rank_plan");
+  const plan = { ...mergeIndexedCatalogue(clauses, catalogueRank(search), candidates), maxPrice: search.maxPrice };
+  rankingDone?.();
+  return plan;
 };
 
 const normalizeBulkPricing = (bulkPricing = []) => {
@@ -706,10 +716,13 @@ export const bulkUpdateProducts = controllerWrapper(
 export const getStorefrontProducts = controllerWrapper(
   "getStorefrontProducts",
   async (req, res) => {
+    const timing = catalogueTiming(res);
+    const parseDone = timing.start("parse");
     const {
       page = 1, limit = 20, search, category, brand,
       minPrice, maxPrice, rating, sortBy, inStock, onSale, featured,
     } = req.query;
+    parseDone();
 
     const query = {
       isActive: true,
@@ -718,7 +731,7 @@ export const getStorefrontProducts = controllerWrapper(
     };
 
     if (search && process.env.CATALOGUE_SEARCH_ENGINE === "meili") res.set("Cache-Control", "no-store");
-    const searchPlan = await buildSearchFilter(search, { hybrid: !sortBy || sortBy === "relevance" });
+    const searchPlan = await buildSearchFilter(search, { hybrid: !sortBy || sortBy === "relevance", timing });
     if (searchPlan?.clauses.length) query.$and = searchPlan.clauses;
     if (searchPlan) query.audience = ANY_AUDIENCE;
     // A category selected from the menu may be a branch rather than a leaf, and
@@ -790,9 +803,13 @@ export const getStorefrontProducts = controllerWrapper(
     const filterForAggregation = castFilter.audience === undefined
       ? { ...castFilter, ...HIDE_ELECTRONICS }
       : castFilter;
+    const mongoDone = timing.start("mongo_listing");
     const result = rank
       ? await paginateProducts({ filter: filterForAggregation, sort: sortOption, rank, page, limit })
       : await paginateQuery(page, limit, mongooseQuery);
+
+    mongoDone();
+    const facetsDone = timing.start("mongo_facets");
 
     // Get facets (available filters) in parallel
     const [brandFacets, categoryFacets, priceRange] = await Promise.all([
@@ -812,11 +829,12 @@ export const getStorefrontProducts = controllerWrapper(
       ]),
     ]);
 
+    facetsDone();
     if (search && result.total === 0) {
       logEventSafe({ type: "search_no_results", query: String(search) });
     }
 
-    res.status(200).json({
+    timing.send({
       ...result,
       facets: {
         brands: brandFacets,

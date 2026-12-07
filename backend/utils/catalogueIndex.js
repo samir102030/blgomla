@@ -48,12 +48,13 @@ export function createMeiliClient({ origin, key, index, timeout = 300 }) {
 }
 
 let retryAfter = 0;
-export async function indexedCandidates(raw, search, vocabulary) {
+export async function indexedCandidates(raw, search, vocabulary, timing) {
   if (process.env.CATALOGUE_SEARCH_ENGINE !== "meili" || Date.now() < retryAfter ||
       !search.tokens.length || search.model || search.technical.some(Boolean) ||
       Object.keys(search.intent.filters).length || search.intent.usages.length) return [];
 
   let hits;
+  const requestDone = timing?.start("meili");
   try {
     const engine = createMeiliClient({
       origin: process.env.MEILI_URL, key: process.env.MEILI_SEARCH_KEY, index: process.env.MEILI_INDEX,
@@ -70,18 +71,25 @@ export async function indexedCandidates(raw, search, vocabulary) {
     if (Date.now() >= retryAfter) console.warn(JSON.stringify({ event: "catalogue_index_fallback" }));
     retryAfter = Date.now() + 10_000;
     return [];
+  } finally {
+    requestDone?.();
   }
 
+  const candidatesDone = timing?.start("candidate_retrieval");
   const expected = new Map(hits.filter(hit => /^[a-f0-9]{24}$/i.test(hit?.id ?? "") &&
     /^[a-f0-9]{64}$/.test(hit?.fingerprint ?? "")).map(hit => [hit.id.toLowerCase(), hit.fingerprint]));
+  candidatesDone?.();
   if (!expected.size) return [];
+  const verifyDone = timing?.start("candidate_verification");
   const rows = await Product.find({ ...publicCatalogueFilter, _id: { $in: [...expected.keys()] } }).select(indexedFields).lean();
   const labels = vocabulary.map(catalogueLabels);
   const current = new Map(rows.map(row => {
     const doc = indexDocument(row, labels);
     return [doc.id, doc.fingerprint];
   }));
-  return [...expected].flatMap(([id, fingerprint]) => current.get(id) === fingerprint ? [new Types.ObjectId(id)] : []);
+  const verified = [...expected].flatMap(([id, fingerprint]) => current.get(id) === fingerprint ? [new Types.ObjectId(id)] : []);
+  verifyDone?.();
+  return verified;
 }
 
 export function mergeIndexedCatalogue(clauses, rank, candidates) {
