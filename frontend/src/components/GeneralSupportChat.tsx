@@ -20,7 +20,7 @@ import { axiosInstance } from "../lib/axios";
  */
 
 type Turn = { role: "user" | "assistant"; content: string };
-type Suggestion = { label: string; action: string; to?: string };
+type Suggestion = { label: string; action?: string; to?: string };
 
 const GeneralSupportChat: React.FC = () => {
   const { t, i18n } = useTranslation();
@@ -61,10 +61,11 @@ const GeneralSupportChat: React.FC = () => {
       setTurns((prev) => [...prev, { role: "user", content: message }]);
       setDraft("");
       setSuggestions([]);
+      setCanHandOff(false);
       setThinking(true);
 
       try {
-        const { data } = await axiosInstance.post("/support/ask", { message, history, lang });
+        const { data } = await axiosInstance.post("/support/consult", { message, history, lang });
         setTurns((prev) => [...prev, { role: "assistant", content: data.reply }]);
         setSuggestions(data.suggestions || []);
         if (data.handoff) setCanHandOff(true);
@@ -269,7 +270,7 @@ const GeneralSupportChat: React.FC = () => {
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           placeholder={t("support.placeholder", "Type your question…")}
-          maxLength={2000}
+          maxLength={800}
           className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-[var(--text)] text-sm placeholder:text-[var(--text-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary)]/40 focus:border-[var(--brand-primary)] transition-all"
         />
         <button

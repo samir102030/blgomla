@@ -10,6 +10,7 @@ const eventSchema = new mongoose.Schema(
         "view",
         "add_to_cart",
         "search",
+        "search_click",
         "search_no_results",
         "checkout_start",
       ],

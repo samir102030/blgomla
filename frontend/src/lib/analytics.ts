@@ -72,7 +72,7 @@ const behaviorSessionId = (): string | undefined => {
   }
 };
 
-type BehaviorType = "view" | "add_to_cart" | "search" | "checkout_start";
+type BehaviorType = "view" | "add_to_cart" | "search" | "search_click" | "checkout_start";
 
 // Fire-and-forget event to POST /analytics/events. Never blocks/throws into UI.
 export function trackBehavior(
@@ -85,5 +85,32 @@ export function trackBehavior(
       .catch(() => {});
   } catch {
     // ignore
+  }
+}
+
+const searchWindowMs = 30 * 60_000;
+type SearchAttempt = { id: string; expires: number; products: string[] };
+let lastSearch: SearchAttempt | undefined;
+
+export function recordSearch(query: string, total: number, elapsed: number, products: string[]): SearchAttempt | undefined {
+  try {
+    const attempt = { id: crypto.randomUUID(), expires: Date.now() + searchWindowMs, products };
+    lastSearch = attempt;
+    trackBehavior("search", { query, meta: { searchId: attempt.id, resultCount: total, latencyMs: Math.round(elapsed) } });
+    return attempt;
+  } catch {
+    return undefined;
+  }
+}
+
+export function recordSearchClick(attempt: SearchAttempt | undefined, product: string) {
+  if (!attempt || attempt.expires < Date.now()) return;
+  lastSearch = attempt;
+  trackBehavior("search_click", { product, meta: { searchId: attempt.id } });
+}
+
+export function productSearchAttribution(product: string) {
+  if (lastSearch && lastSearch.expires >= Date.now() && lastSearch.products.includes(product)) {
+    return { searchId: lastSearch.id };
   }
 }

@@ -319,6 +319,22 @@ export const getAllProducts = controllerWrapper(
     if (filters.deleted !== undefined) filter.deleted = toBool(filters.deleted);
     if (filters.approvalStatus) filter.approvalStatus = filters.approvalStatus;
     if (req.user && filters.hasPendingRequests === "true") filter.hasPendingRequests = true;
+    if (req.user && filters.dataQuality) {
+      const qualityChecks = {
+        arabic: { nameAr: { $in: [null, "", /^\s+$/] } },
+        english: { name: { $in: [null, "", /^\s+$/] } },
+        brand: { brand: null },
+        category: { category: null },
+        description: { description: { $in: [null, "", /^\s+$/] } },
+        image: { "images.0.url": { $in: [null, ""] } },
+        specifications: { "attributes.0": { $exists: false } },
+        price: { price: { $in: [null, 0] } },
+      };
+      if (typeof filters.dataQuality !== "string" || !Object.hasOwn(qualityChecks, filters.dataQuality)) {
+        return res.status(400).json({ success: false, message: "Invalid data-quality filter" });
+      }
+      (filter.$and ??= []).push(qualityChecks[filters.dataQuality]);
+    }
     if (filters.minPrice || filters.maxPrice || searchPlan?.maxPrice !== undefined) {
       filter.price = {};
       if (filters.minPrice) filter.price.$gte = Number(filters.minPrice);

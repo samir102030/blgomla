@@ -27,6 +27,7 @@ interface ProductCardProps {
   isInStock?: boolean;
   // First card on a page sets the LCP; skip lazy-load + boost fetch priority.
   priority?: boolean;
+  onOpen?: () => void;
 }
 
 const ProductCard: React.FC<ProductCardProps> = ({
@@ -48,6 +49,7 @@ const ProductCard: React.FC<ProductCardProps> = ({
   soldCount = 0,
   isInStock,
   priority = false,
+  onOpen,
 }) => {
   const productHref = `/product/${encodeURIComponent(slug || id)}`;
   const { t, i18n } = useTranslation();
@@ -220,7 +222,7 @@ const ProductCard: React.FC<ProductCardProps> = ({
         {!imgLoaded && (
           <div className="absolute inset-0 animate-shimmer rounded-t-2xl" />
         )}
-        <Link to={productHref} className="flex items-center justify-center w-full py-2">
+        <Link onClick={onOpen} to={productHref} className="flex items-center justify-center w-full py-2">
           <img
             src={cldImg(image, { w: 400 })}
             srcSet={cldSrcSet(image, 200)}
@@ -246,6 +248,7 @@ const ProductCard: React.FC<ProductCardProps> = ({
         {/* Quick View overlay */}
         <div className="absolute bottom-0 left-0 right-0 translate-y-full group-hover:translate-y-0 transition-transform duration-300 ease-out">
           <Link
+            onClick={onOpen}
             to={productHref}
             className="flex items-center justify-center gap-2 w-full py-2.5 bg-[var(--brand-primary)] text-white text-xs sm:text-sm font-semibold hover:bg-[var(--brand-primary-hover)] transition-colors"
           >
@@ -260,7 +263,7 @@ const ProductCard: React.FC<ProductCardProps> = ({
 
       {/* Product Info */}
       <div className="p-4 sm:p-5 flex flex-col flex-grow">
-        <Link to={productHref}>
+        <Link onClick={onOpen} to={productHref}>
           <h3 className="text-sm sm:text-base font-semibold text-[var(--text)] mb-1.5 line-clamp-2 min-h-[2.5rem] sm:min-h-[2.75rem] hover:text-[var(--brand-primary)] transition-colors cursor-pointer leading-snug">
             {displayName}
           </h3>

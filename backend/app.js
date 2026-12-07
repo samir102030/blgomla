@@ -5,6 +5,7 @@ import cors from "cors";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
 import connectDB from "./config/db.js";
+import { createDatabaseHealth } from "./utils/databaseHealth.js";
 import systemRoutes from "./routes/system.route.js";
 import socialWebhookRoutes from "./routes/socialWebhook.route.js";
 import { CLIENT_ORIGINS } from "./utils/socket.js";
@@ -32,31 +33,17 @@ dotenv.config();
 */
 initSentry();
 
-// Cache the bootstrap promise (DB connect + role seed) so consecutive
-// requests on the same warm Lambda share the same handshake. Reset on
-// failure so a single transient hiccup doesn't pin a rejected promise
-// for the rest of the container's lifetime.
-let dbBootstrapPromise = null;
-const ensureDB = () => {
-  if (dbBootstrapPromise) return dbBootstrapPromise;
-  dbBootstrapPromise = connectDB()
-    .then(async () => {
-      const { seedRoles } = await import("./models/role.model.js");
-      await seedRoles();
-    })
-    .catch((err) => {
-      // Allow the next request to retry the handshake.
-      dbBootstrapPromise = null;
-      throw err;
-    });
-  return dbBootstrapPromise;
-};
+const database = createDatabaseHealth({
+  connect: connectDB,
+  seed: async () => {
+    const { seedRoles } = await import("./models/role.model.js");
+    await seedRoles();
+  },
+});
 
-// Kick off the DB connection at module load so /api/v1/health can report
-// "connected" without a request first. The .catch keeps the unhandled
-// rejection at bay; ensureDB() itself already resets on failure so the
-// next request will retry from scratch.
-ensureDB().catch((err) => console.error("Initial DB connect failed:", err.message));
+// Warm startup when possible. Readiness also awaits the actual connection, so
+// a check during a cold start can distinguish "waiting" from a failed handshake.
+void database.ensure().catch(() => {});
 
 const app = express();
 
@@ -155,32 +142,30 @@ app.use(
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 app.use(cookieParser());
 
-// Lightweight ping for keep-warm cron — runs BEFORE the DB middleware so
-// it returns instantly without forcing a Mongo connection.
-app.get("/api/_ping", (req, res) => {
-  res.json({ ok: true, ts: Date.now() });
+const healthIdentity = () => ({
+  service: "blgomla-api",
+  uptime: Math.round(process.uptime()),
+  commit: (process.env.VERCEL_GIT_COMMIT_SHA || "unknown").slice(0, 7),
+  env: process.env.VERCEL_ENV || "local",
+  ts: new Date().toISOString(),
 });
 
-// Health endpoint — DB-aware, suitable for uptime monitors.
-// Returns 503 if Mongo isn't connected so a monitor can page on it.
-app.get("/api/v1/health", async (req, res) => {
-  // mongoose imported lazily so this still works before connectDB resolves
-  const { default: mongoose } = await import("mongoose");
-  const dbState = mongoose.connection.readyState; // 0 disconnected, 1 connected
-  const ok = dbState === 1;
-  res.status(ok ? 200 : 503).json({
-    ok,
-    service: "blgomla-api",
-    uptime: Math.round(process.uptime()),
-    db: ["disconnected", "connected", "connecting", "disconnecting"][dbState] ?? "unknown",
-    // Which commit is actually serving. Vercel injects these at build time.
-    // Without it there is no way to tell a successful deploy from a failed one
-    // that left the previous build running — the symptom that cost us an
-    // afternoon of chasing a "deployed" fix that was never live.
-    commit: (process.env.VERCEL_GIT_COMMIT_SHA || "unknown").slice(0, 7),
-    env: process.env.VERCEL_ENV || "local",
-    ts: new Date().toISOString(),
-  });
+// Liveness stays independent of Mongo, including when the process is warming.
+app.get(["/api/_ping", "/api/v1/live"], (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ ok: true, ...healthIdentity(), ts: req.path === "/api/_ping" ? Date.now() : new Date().toISOString() });
+});
+
+// Retain the original monitor path. Readiness requires a bounded real ping.
+app.get(["/api/v1/health", "/api/v1/ready"], async (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  try {
+    await database.ready();
+    return res.json({ ok: true, ...healthIdentity(), db: "connected" });
+  } catch {
+    res.set("Retry-After", "5");
+    return res.status(503).json({ ok: false, ...healthIdentity(), db: "unavailable" });
+  }
 });
 
 /**
@@ -250,14 +235,11 @@ app.use("/api/upload/migration", migrationLimiter);
 
 app.use(async (req, res, next) => {
   try {
-    await ensureDB();
+    await database.ensure();
     next();
-  } catch (err) {
-    // DB is genuinely unavailable — distinguish 503 from a generic 500
-    // so monitors page on it and clients can present a retry UI.
-    err.status = 503;
-    err.message = "Database temporarily unavailable. Please retry shortly.";
-    next(err);
+  } catch {
+    res.set({ "Retry-After": "5", "Cache-Control": "no-store" });
+    res.status(503).json({ success: false, message: "Database temporarily unavailable. Please retry shortly." });
   }
 });
 

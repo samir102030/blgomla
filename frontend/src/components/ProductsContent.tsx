@@ -10,6 +10,7 @@ import { ProductCardSkeleton } from "./Skeleton";
 import { useCategoryStore } from "../stores/category.store";
 import { useTranslation } from "react-i18next";
 import { getBaseUnitPrice } from "../lib/pricing";
+import { recordSearch, recordSearchClick } from "../lib/analytics";
 import { axiosInstance } from "../lib/axios";
 
 /** The sidebar's vocabulary for sorting, in the server's words. */
@@ -99,6 +100,7 @@ const fromQuery = (params: URLSearchParams) => ({
 
 const ProductsContent: React.FC = () => {
   const { t } = useTranslation();
+  const [attempt, setAttempt] = useState<ReturnType<typeof recordSearch>>();
   const [searchParams, setSearchParams] = useSearchParams();
 
   /**
@@ -216,12 +218,18 @@ const ProductsContent: React.FC = () => {
 
     setLoading(true);
     setError(undefined);
+    const startedAt = performance.now();
 
     axiosInstance
       .get("/products/storefront", { params, signal: request.signal })
       .then(({ data }: any) => {
         if (request.signal.aborted) return;
-        setRows(data.data || []);
+        const products = data.data || [];
+        setRows(products);
+        setAttempt(typeof params.search === "string"
+          ? recordSearch(params.search, data.total ?? 0, performance.now() - startedAt,
+            products.map((product: { _id: string }) => product._id))
+          : undefined);
         setTotalProducts(data.total ?? 0);
       })
       .catch((err: any) => {
@@ -469,6 +477,7 @@ const ProductsContent: React.FC = () => {
                     key={product._id}
                     id={product._id!}
                     slug={product.slug}
+                    onOpen={() => recordSearchClick(attempt, product._id)}
                     priority={product === currentProducts[0]}
                     name={product.name}
                     nameAr={product.nameAr}

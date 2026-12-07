@@ -40,3 +40,20 @@ test("literal brand lookup, prefix suggestions and bounded technical expansion",
   const technical = productSearchClauses(catalogueSearch("16CH"))[0].$or;
   assert.equal(technical.some(term => term["attributes.value"] instanceof RegExp), true);
 });
+
+test("Egyptian requests extract verifiable constraints separately from product identity", () => {
+  const cases = [
+    ["عايز كاميرا للمحل تسجل صوت وصورة.", "كاميرا", { audio: true }],
+    ["عايز جهاز تسجيل يشغل 16 كاميرا 4 ميجا.", "recorder", { channels: 16, resolution: 4 }],
+    ["عايز سويتش يشغل 8 كاميرات IP.", "سويتش", { minPorts: 8 }],
+    ["عايز كاميرا واي فاي في حدود 1500 جنيه.", "كاميرا", { maxPrice: 1500, wifi: true }],
+    ["عايز جهاز بصمة 100 موظف.", "attendance", { minUsers: 100 }],
+    ["عايز كابل شبكة لمسافة 100 متر.", "كابل", { networkCable: true, length: 100 }],
+  ];
+  for (const [query, terms, filters] of cases) {
+    const search = catalogueSearch(query);
+    assert.equal(search.intent.terms, terms);
+    assert.deepEqual(search.intent.filters, filters);
+    assert.equal(search.tokens.length, 1);
+  }
+});

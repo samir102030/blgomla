@@ -1,3 +1,5 @@
+import { catalogueIntentClauses, extractCatalogueIntent } from "./catalogueIntent.js";
+
 const aliases = [
   ["camera", "cameras", "كاميرا", "كاميرة", "كاميرات", "كامره", "كامرة", "كميرا", "كميرات"],
   ["laptop", "laptops", "لابتوب", "لاب توب"],
@@ -55,6 +57,8 @@ function oneEdit(a, b) {
 }
 
 const pattern = (term) => {
+  if (term === "recorder") return "recorder|nvr|dvr|xvr";
+  if (term === "attendance") return "attendance|fingerprint|بصمه|بصمة";
   const key = term.startsWith("ال") && terms.has(term.slice(2)) ? term.slice(2) : term;
   const alternatives = brandTerms.find(group => group.includes(key)) ?? terms.get(key) ?? [term];
   const names = [...new Set(alternatives.map(fold))].map((name) =>
@@ -65,9 +69,8 @@ const pattern = (term) => {
 
 export function catalogueSearch(raw, { autocomplete = false } = {}) {
   const text = fold(raw);
-  const budgets = [...text.matchAll(/(?:under|up to|max(?:imum)?|اقل من|بحد اقصي|لحد)\s+([0-9]{1,8})(?:\s*(?:egp|جنيه))?(?=\s|$)/g)];
-  const maxPrice = budgets.length === 1 ? Number(budgets[0][1]) : undefined;
-  let spaced = maxPrice === undefined ? text : text.replace(budgets[0][0], "").trim();
+  const intent = extractCatalogueIntent(text);
+  let spaced = intent.terms;
   for (const group of brandTerms) {
     for (const alias of [...group].sort((a, b) => b.length - a.length)) {
       spaced = spaced.replace(new RegExp(`(^|\\s)${escape(alias)}(?=\\s|$)`, "gu"), `$1${group[0]}`);
@@ -87,20 +90,21 @@ export function catalogueSearch(raw, { autocomplete = false } = {}) {
     technical: distinct.map(value => isModel(value) || /^\d+(?:mp|gb|tb|port|ch|w|mm)$/i.test(value)),
     phrase: words.length ? word(words.slice(0, 6).map(pattern).join("\\s+")) : null,
     model,
-    maxPrice,
+    maxPrice: intent.filters.maxPrice,
+    intent,
     exact: new RegExp(`^${escape(text)}$`, "i"),
     partial: new RegExp(escape(text), "i"),
   };
 }
 
 export function productSearchClauses(search, departments = [], brands = [], { includeDescription = false } = {}) {
-  return search.tokens.map((token, index) => {
+  const lexical = search.tokens.map((token, index) => {
     const label = search.departments[index];
     const ids = (entries, regex) => entries.filter(({ name, nameAr }) =>
       regex.test(name ?? "") || regex.test(nameAr ?? "")).map(({ _id }) => _id);
     const categoryIds = ids(departments, label);
     const brandIds = ids(brands, token);
-    const sku = search.tokens.length === 1 ? search.partial : token;
+    const sku = search.tokens.length === 1 && !Object.keys(search.intent.filters).length ? search.partial : token;
     return { $or: [
       { name: token }, { nameAr: token }, { sku },
       ...(search.model ? [{ sku: search.model }] : []),
@@ -110,6 +114,7 @@ export function productSearchClauses(search, departments = [], brands = [], { in
       ...(includeDescription || search.technical[index] ? [{ description: token }, { descriptionAr: token }] : []),
     ] };
   });
+  return [...lexical, ...catalogueIntentClauses(search.intent.filters, departments)];
 }
 
 export function catalogueRank(search) {

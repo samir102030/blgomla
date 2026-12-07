@@ -1123,8 +1123,9 @@ const answerWithModel = async ({
   extraTools = [],
   systemExtra = "",
   signal,
+  allowedTools,
 }) => {
-  const tools = [...TOOL_SPECS, ...extraTools.map((t) => t.spec)];
+  const tools = [...TOOL_SPECS.filter(tool => !allowedTools || allowedTools.includes(tool.name)), ...extraTools.map((t) => t.spec)];
   const extras = Object.fromEntries(extraTools.map((t) => [t.spec.name, t.run]));
 
   const messages = [
@@ -1176,7 +1177,8 @@ const answerWithModel = async ({
         toolUses.map(async (use) => ({
           type: "tool_result",
           tool_use_id: use.id,
-          content: JSON.stringify(await runTool(use.name, use.input, user, extras)),
+          content: JSON.stringify(tools.some(tool => tool.name === use.name)
+            ? await runTool(use.name, use.input, user, extras) : { error: "unknown tool" }),
         }))
       ),
     });
@@ -1462,6 +1464,8 @@ export const answer = async ({
   conversational = false,
   training,
   channel,
+  allowedTools,
+  modelOnly = false,
 }) => {
   /*
     An order question is answered here, never by a free model.
@@ -1476,7 +1480,7 @@ export const answer = async ({
     With Claude's key configured the question does not arise: paid API traffic
     is not trained on, and the model answers everything.
   */
-  if (!conversational && isCableCatalogueQuestion(text)) {
+  if (!modelOnly && !conversational && isCableCatalogueQuestion(text)) {
     const catalogueAnswer = await answerProduct({ text, lang, history });
     return { suggestions: [], handoff: false, source: "rules", ...catalogueAnswer };
   }
@@ -1519,7 +1523,7 @@ export const answer = async ({
   }
 
   const useOpenAI = ["whatsapp", "messenger", "instagram"].includes(channel) && whatsappUsesOpenAI();
-  const engine = useOpenAI ? answerWithOpenAI : hasClaude() ? answerWithModel : hasGemini() ? answerWithGemini : null;
+  const engine = useOpenAI ? answerWithOpenAI : hasClaude() ? answerWithModel : !modelOnly && hasGemini() ? answerWithGemini : null;
   const theirs = !useOpenAI && !hasClaude() && intent === "order";
 
   if (engine && !theirs) {
@@ -1530,6 +1534,7 @@ export const answer = async ({
         history,
         lang,
         extraTools,
+        allowedTools,
         systemExtra,
         signal: modelTimeoutMs ? AbortSignal.timeout(modelTimeoutMs) : undefined,
       });
@@ -1539,9 +1544,11 @@ export const answer = async ({
     } catch (error) {
       // Logged, not surfaced: the customer gets the rules answer instead of an
       // apology about somebody else's API.
-      console.error("support assistant model call failed:", error.message);
+      console.error("support assistant model call failed", modelOnly ? error.name : error.message);
     }
   }
+
+  if (modelOnly) return null;
 
   const technical = conversational && [null, "product", "warranty", "shipping"].includes(intent) &&
     (intent !== "shipping" || /\b(?:hdmi|nvr|dvr|poe|cat\s*[5-8]|usb)\b/i.test(text));

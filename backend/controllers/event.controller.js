@@ -1,11 +1,14 @@
 import Event from "../models/event.model.js";
 import mongoose from "mongoose";
+import { reachesAllStores } from "../utils/permissions.js";
+import { scopedCategoryIds } from "../utils/categoryScope.js";
 import { controllerWrapper } from "../utils/wrappers.js";
 
 const VALID_TYPES = [
   "view",
   "add_to_cart",
   "search",
+  "search_click",
   "search_no_results",
   "checkout_start",
 ];
@@ -13,7 +16,13 @@ const VALID_TYPES = [
 // Fire-and-forget logger for server-side call sites (e.g. zero-result search).
 // Never throws — analytics must not break the request it's observing.
 export const logEventSafe = (data) => {
-  Event.create(data).catch(() => {});
+  const sanitized = { ...data };
+  if (typeof sanitized.query === "string") {
+    const query = sanitized.query.trim().slice(0, 200);
+    const containsContact = /[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:[+٠-٩0-9][\s().-]*){8,}/iu.test(query);
+    sanitized.query = containsContact ? undefined : query;
+  }
+  Event.create(sanitized).catch(() => {});
 };
 
 // Public capture endpoint — anonymous-friendly, responds fast.
@@ -33,7 +42,16 @@ export const createEvent = controllerWrapper("createEvent", async (req, res) => 
     a collection that had no expiry either. Every other field here is already
     truncated; this one was not.
   */
-  if (meta && typeof meta === "object" && !Array.isArray(meta)) {
+  if (["search", "search_click", "add_to_cart"].includes(type)) {
+    const searchId = meta?.searchId;
+    if (typeof searchId === "string" && /^[a-f0-9-]{36}$/i.test(searchId) && doc.sessionId) {
+      doc.meta = { searchId };
+      if (type === "search" && Number.isInteger(meta.resultCount) && meta.resultCount >= 0 &&
+          Number.isInteger(meta.latencyMs) && meta.latencyMs >= 0 && meta.latencyMs <= 120_000) {
+        Object.assign(doc.meta, { resultCount: meta.resultCount, latencyMs: meta.latencyMs });
+      }
+    }
+  } else if (meta && typeof meta === "object" && !Array.isArray(meta)) {
     try {
       const encoded = JSON.stringify(meta);
       if (encoded.length <= 2048) doc.meta = meta;
@@ -49,7 +67,11 @@ export const createEvent = controllerWrapper("createEvent", async (req, res) => 
 
 // Admin insights — what shoppers search for, miss, and view.
 export const getInsights = controllerWrapper("getInsights", async (req, res) => {
-  const days = Math.min(Number(req.query.days) || 30, 365);
+  if (!(await reachesAllStores(req.user)) || await scopedCategoryIds(req.user)) {
+    return res.status(403).json({ success: false, message: "Platform analytics access required" });
+  }
+  const days = Math.max(1, Math.min(Number(req.query.days) || 30, 365));
+  const matureBefore = new Date(Date.now() - 30 * 60_000);
   const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 
   const groupByQuery = (type) => [
@@ -60,7 +82,7 @@ export const getInsights = controllerWrapper("getInsights", async (req, res) => 
     { $project: { _id: 0, query: "$_id", count: 1 } },
   ];
 
-  const [noResults, topSearches, topViewedRaw, addToCart] = await Promise.all([
+  const [noResults, topSearches, topViewedRaw, addToCart, searchFunnel, searchClicks] = await Promise.all([
     Event.aggregate(groupByQuery("search_no_results")),
     Event.aggregate(groupByQuery("search")),
     Event.aggregate([
@@ -84,12 +106,36 @@ export const getInsights = controllerWrapper("getInsights", async (req, res) => 
       { $match: { type: "add_to_cart", createdAt: { $gte: since } } },
       { $count: "total" },
     ]),
+    Event.aggregate([
+      { $match: { type: { $in: ["search", "search_click", "add_to_cart"] },
+        createdAt: { $gte: since }, "meta.searchId": { $type: "string" }, sessionId: { $type: "string" } } },
+      { $group: { _id: { session: "$sessionId", search: "$meta.searchId" },
+        searchedAt: { $min: { $cond: [{ $eq: ["$type", "search"] }, "$createdAt", null] } },
+        resultCount: { $max: "$meta.resultCount" }, latency: { $max: "$meta.latencyMs" },
+        clicked: { $max: { $cond: [{ $eq: ["$type", "search_click"] }, 1, 0] } },
+        added: { $max: { $cond: [{ $eq: ["$type", "add_to_cart"] }, 1, 0] } } } },
+      { $match: { searchedAt: { $type: "date" } } },
+      { $group: { _id: null, searches: { $sum: 1 }, clicked: { $sum: "$clicked" }, converted: { $sum: "$added" },
+        zeroResults: { $sum: { $cond: [{ $eq: ["$resultCount", 0] }, 1, 0] } },
+        averageLatencyMs: { $avg: "$latency" },
+        abandoned: { $sum: { $cond: [{ $and: [{ $lte: ["$searchedAt", matureBefore] },
+          { $eq: ["$clicked", 0] }, { $eq: ["$added", 0] }] }, 1, 0] } } } },
+      { $project: { _id: 0 } },
+    ]),
+    Event.aggregate([
+      { $match: { type: "search_click", createdAt: { $gte: since }, product: { $type: "objectId" } } },
+      { $group: { _id: "$product", count: { $sum: 1 } } },
+      { $sort: { count: -1 } }, { $limit: 20 },
+      { $project: { _id: 0, productId: "$_id", count: 1 } },
+    ]),
   ]);
 
   res.status(200).json({
     success: true,
     days,
     insights: {
+      searchFunnel: searchFunnel[0] || null,
+      searchClicks,
       noResultSearches: noResults,
       topSearches,
       topViewed: topViewedRaw,

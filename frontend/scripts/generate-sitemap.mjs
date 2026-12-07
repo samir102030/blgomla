@@ -1,8 +1,7 @@
 // Build-time sitemap and robots generator.
 //
 // Fetches the public catalogue from the live API and writes public/sitemap.xml
-// and public/robots.txt. It NEVER throws — if the API is unreachable it falls
-// back to the static routes so the build cannot break over a sitemap.
+// and public/robots.txt. Strict builds abort if the feed or public origin is invalid.
 //
 // Config (env):
 //   SITE_URL          public site origin. SET THIS AT LAUNCH.
@@ -35,7 +34,9 @@ const OUT = resolve(outputDirectory, "sitemap.xml");
 const ROBOTS_OUT = resolve(outputDirectory, "robots.txt");
 
 // Use the customer-facing origin in generated documents.
-const SITE_URL = new URL(process.env.SITE_URL || "https://www.belgmla.com").origin;
+const publicOrigin = "https://www.belgmla.com";
+const configuredUrl = new URL(process.env.SITE_URL || publicOrigin);
+const SITE_URL = configuredUrl.origin;
 
 /*
   In production VITE_API_URL is "/api" — correct for a browser on the site,
@@ -86,6 +87,10 @@ const unwrap = (json) => {
 };
 
 const strict = process.env.VERCEL_ENV === "production" || process.env.SITEMAP_STRICT === "1";
+
+if (strict && (SITE_URL !== publicOrigin || configuredUrl.href !== `${publicOrigin}/`)) {
+  throw new Error("[sitemap] strict builds require the canonical storefront origin");
+}
 
 const fetchJson = async (url) => {
   const res = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15_000) });

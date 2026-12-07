@@ -26,6 +26,7 @@ const ProductsPage: React.FC = () => {
     if (!c) return "";
     return (i18n.language === "ar" && c.nameAr ? c.nameAr : c.name) || "";
   };
+  const [dataQuality, setDataQuality] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const search = useDebouncedSearch(searchTerm);
   const [categoryFilter, setCategoryFilter] = useState("all");
@@ -98,12 +99,12 @@ const ProductsPage: React.FC = () => {
   }, [user?.role, fetchVendorStore]);
 
   const refreshProducts = useCallback(() => {
-    const params = { audience: "public", page: currentPage, limit: pageSize, search: search || undefined };
+    const params = { audience: "public", page: currentPage, limit: pageSize, search: search || undefined, dataQuality: dataQuality || undefined };
     if (isAdminLike) fetchProducts(params);
     else if (user?.role === "store" && vendorStore?._id) {
       fetchProducts({ ...params, storeId: vendorStore._id });
     }
-  }, [isAdminLike, user?.role, vendorStore?._id, fetchProducts, currentPage, pageSize, search]);
+  }, [isAdminLike, user?.role, vendorStore?._id, fetchProducts, currentPage, pageSize, search, dataQuality]);
 
   useEffect(refreshProducts, [refreshProducts]);
 
@@ -111,7 +112,7 @@ const ProductsPage: React.FC = () => {
   useEffect(() => {
     setSelectedIds(new Set());
     setShowBulkActions(false);
-  }, [currentPage, search]);
+  }, [currentPage, search, dataQuality]);
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -551,6 +552,26 @@ const ProductsPage: React.FC = () => {
             </div>
           </div>
           <div className="flex flex-wrap gap-2 sm:gap-4">
+            <select
+              aria-label={i18n.language === "ar" ? "جودة بيانات المنتجات" : "Product data quality"}
+              className="flex-1 sm:flex-none px-4 py-2 border border-gray-300 rounded-lg"
+              value={dataQuality}
+              onChange={(event) => { setDataQuality(event.target.value); setCurrentPage(1); }}
+            >
+              {[
+                ["", "جودة البيانات", "Data quality"],
+                ["arabic", "بدون اسم عربي", "Missing Arabic name"],
+                ["english", "بدون اسم إنجليزي", "Missing English name"],
+                ["brand", "بدون علامة تجارية", "Missing brand"],
+                ["category", "بدون فئة", "Missing category"],
+                ["description", "بدون وصف", "Missing description"],
+                ["image", "بدون صورة", "Missing image"],
+                ["specifications", "بدون خصائص", "Missing attributes"],
+                ["price", "سعر صفر أو ناقص", "Zero or missing price"],
+              ].map(([value, ar, en]) => (
+                <option key={value} value={value}>{i18n.language === "ar" ? ar : en}</option>
+              ))}
+            </select>
             <select
               className="flex-1 sm:flex-none px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[var(--brand-primary)] focus:border-transparent"
               value={categoryFilter}

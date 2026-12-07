@@ -34,10 +34,10 @@ test("sitemap uses the public origin, pages the catalogue and preserves the last
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  const run = async () => {
+  const run = async (site = "") => {
     const child = spawn(process.execPath, [fileURLToPath(new URL("./generate-sitemap.mjs", import.meta.url))], {
       env: {
-        ...process.env, SITE_URL: "", SITEMAP_STRICT: "1", SITEMAP_OUT_DIR: dir,
+        ...process.env, SITE_URL: site, SITEMAP_STRICT: "1", SITEMAP_OUT_DIR: dir,
         SITEMAP_API_URL: `http://127.0.0.1:${server.address().port}/api`,
       },
       stdio: "ignore",
@@ -52,6 +52,9 @@ test("sitemap uses the public origin, pages the catalogue and preserves the last
     assert.match(xml, /https:\/\/www\.belgmla\.com\/product\/camera%26two/);
     assert.doesNotMatch(xml, /hidden|vercel\.app/);
     assert.match(await readFile(join(dir, "robots.txt"), "utf8"), /Sitemap: https:\/\/www\.belgmla\.com\/sitemap\.xml/);
+    assert.equal(await run("https://example.invalid"), 1);
+    assert.equal(await run("https://www.belgmla.com/other"), 1);
+    assert.deepEqual(visited, [1, 2]);
     unavailable = true;
     assert.equal(await run(), 1);
     assert.equal(await readFile(join(dir, "sitemap.xml"), "utf8"), xml);
