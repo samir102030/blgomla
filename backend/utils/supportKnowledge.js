@@ -6,7 +6,7 @@ const notes = [
     finding: "Verify each model against the relevant ONVIF profile and its supported features. Profile support alone does not establish every optional feature or confirm a specific camera/recorder pairing.",
   },
   {
-    id: "poe-power-budget", source: "Cisco · What is Power over Ethernet?", url: "https://www.cisco.com/c/en/us/solutions/enterprise-networks/what-is-power-over-ethernet-poe.html",
+    id: "poe-power-budget", source: "Cisco · What is Power over Ethernet?", url: "https://www.cisco.com/site/us/en/learn/topics/networking/what-is-power-over-ethernet.html",
     version: "1", keywords: /poe|طاقة|بور|سويتش.*كاميرا|تشغيل.*كاميرات/iu,
     finding: "Confirm the power standard on the powered device and switch, per-port capability, and total switch power budget against the devices' documented maximum draws. A switch port count alone does not prove power compatibility.",
   },
