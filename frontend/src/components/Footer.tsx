@@ -211,11 +211,11 @@ const Footer: React.FC = () => {
 
         {/* Bottom bar */}
         <div className="border-t border-white/10 mt-12 pt-6 flex flex-col sm:flex-row justify-between items-center gap-4">
-          <p className="text-xs text-white/40">
+          <p className="text-xs text-white/70">
             © {new Date().getFullYear()} Belgomla Tech. {t("All rights reserved.")}
           </p>
           <div className="flex items-center gap-2">
-            <span className="text-[10px] uppercase tracking-wider text-white/30 me-1">
+            <span className="text-[10px] uppercase tracking-wider text-white/70 me-1">
               {t("We accept")}
             </span>
             {["VISA", "MASTERCARD", "COD", "INSTALLMENTS"].map((method) => (

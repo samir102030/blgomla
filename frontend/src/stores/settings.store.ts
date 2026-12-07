@@ -273,7 +273,7 @@ export const useSettingsStore = create<SettingsStore>()(
         try {
           const { data } = await axiosInstance.get<{ success: boolean; languages: string[] }>('/settings/languages');
           return data.languages;
-        } catch (error) {
+        } catch {
           return ['en', 'ar']; // Default languages
         }
       },
@@ -292,7 +292,7 @@ export const useSettingsStore = create<SettingsStore>()(
         try {
           const { data } = await axiosInstance.get<{ success: boolean; currencies: string[] }>('/settings/currencies');
           return data.currencies;
-        } catch (error) {
+        } catch {
           return ['USD', 'EUR', 'EGP']; // Default currencies
         }
       },

@@ -3,7 +3,7 @@ import { StarIcon } from "@heroicons/react/24/outline";
 import { useParams, Link } from "react-router-dom";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
-import SEO from "../components/SEO";
+import SEO, { SITE_ORIGIN } from "../components/SEO";
 import Breadcrumb from "../components/Breadcrumb";
 import ShareButtons from "../components/ShareButtons";
 import CountdownTimer from "../components/CountdownTimer";
@@ -31,7 +31,7 @@ const ProductDetailPage: React.FC = () => {
   const { t, i18n } = useTranslation();
   const [tab, setTab] = useState("description");
   const navigate = useNavigate();
-  const { productId } = useParams<{ productId: string }>();
+  const { productId: reference } = useParams<{ productId: string }>();
   const [quantity, setQuantity] = useState(1);
   const [wantsInstallation, setWantsInstallation] = useState(false);
 
@@ -50,9 +50,11 @@ const ProductDetailPage: React.FC = () => {
   const [editingReview, setEditingReview] = useState<string | null>(null);
 
   const fetchProductById = useProductStore((state) => state.fetchProductById);
-  const product = useProductStore((state) => state.product);
-  const loading = useProductStore((state) => state.loading);
-  const error = useProductStore((state) => state.error);
+  const lookup = useProductStore((state) => state.productLookup);
+  const loadedProduct = useProductStore((state) => state.product);
+  const loading = !lookup || lookup.reference !== reference || lookup.loading;
+  const product = !loading && !lookup?.failed ? loadedProduct : undefined;
+  const productId = product?._id;
   const addToCart = useProductStore((state) => state.addToCart);
   const addReview = useProductStore((state) => state.addReview);
   const updateReview = useProductStore((state) => state.updateReview);
@@ -66,7 +68,6 @@ const ProductDetailPage: React.FC = () => {
   const user = useUserStore((state) => state.user);
   const brands = useBrandStore((state) => state.brands);
   const fetchBrands = useBrandStore((state) => state.fetchBrands);
-  console.log("Product details:", product);
 
   useEffect(() => {
     fetchCart();
@@ -75,8 +76,8 @@ const ProductDetailPage: React.FC = () => {
   }, [fetchCart, getLovedProducts, fetchBrands]);
 
   useEffect(() => {
-    if (productId) fetchProductById(productId);
-  }, [productId, fetchProductById]);
+    if (reference) fetchProductById(reference);
+  }, [reference, fetchProductById]);
 
   // Track this product for the "recently viewed" rail + behavioral analytics.
   useEffect(() => {
@@ -112,7 +113,7 @@ const ProductDetailPage: React.FC = () => {
       try {
         const eligible = await checkReviewEligibility(productId);
         if (isActive) setCanReview(eligible);
-      } catch (err) {
+      } catch {
         if (isActive) setCanReview(false);
       } finally {
         if (isActive) setCheckingEligibility(false);
@@ -209,7 +210,7 @@ const ProductDetailPage: React.FC = () => {
       }
 
       // Refetch the product to ensure we have the latest data
-      await fetchProductById(productId);
+      if (reference) await fetchProductById(reference);
 
       setShowReviewForm(false);
       setReviewComment("");
@@ -238,7 +239,7 @@ const ProductDetailPage: React.FC = () => {
       toast.success(t("Review deleted successfully!"));
 
       // Refetch the product to ensure we have the latest data
-      await fetchProductById(productId);
+      if (reference) await fetchProductById(reference);
     } catch (error) {
       console.error("Failed to delete review:", error);
       toast.error(t("Failed to delete review"));
@@ -292,7 +293,7 @@ const ProductDetailPage: React.FC = () => {
     // page having forgotten what they were buying.
     if (!user) {
       toast.error(t("Please sign in to add items to your cart."));
-      navigate("/login", { state: { from: `/product/${productId}` } });
+      navigate("/login", { state: { from: `/product/${reference}` } });
       return;
     }
 
@@ -319,9 +320,10 @@ const ProductDetailPage: React.FC = () => {
     );
   }
 
-  if (error || !product) {
+  if (!product) {
     return (
       <div className="min-h-screen bg-[var(--surface)]">
+        <SEO title={t("Product Not Found")} noindex />
         <Header />
         <main className="py-12">
           <div className="shell text-center">
@@ -332,7 +334,7 @@ const ProductDetailPage: React.FC = () => {
               {t("The product you're looking for doesn't exist.")}
             </p>
             <Link
-              to="/brands"
+              to="/products"
               className="bg-blue-600 text-white px-6 py-3 rounded-md hover:bg-blue-700"
             >
               {t("Browse Products")}
@@ -399,8 +401,7 @@ const ProductDetailPage: React.FC = () => {
   ].filter(Boolean);
 
   // Structured data (schema.org) for Google rich results / Shopping.
-  const pageUrl =
-    typeof window !== "undefined" ? window.location.href : undefined;
+  const pageUrl = new URL(`/product/${encodeURIComponent(product.slug || product._id)}`, SITE_ORIGIN).href;
   const brandName = getBrandName(product.brand);
   const reviewCount = Array.isArray(product.reviews)
     ? product.reviews.filter((r) => r.isVisible !== false).length
@@ -410,11 +411,11 @@ const ProductDetailPage: React.FC = () => {
     "@context": "https://schema.org",
     "@type": "Product",
     name: product.name,
-    image: productImages,
+    image: productImages.map(image => new URL(image, SITE_ORIGIN).href),
     description: product.description || product.name,
-    sku: product._id,
+    sku: product.sku || product._id,
     ...(brandName ? { brand: { "@type": "Brand", name: brandName } } : {}),
-    offers: {
+    ...(!quoteOnly && { offers: {
       "@type": "Offer",
       url: pageUrl,
       priceCurrency: "EGP",
@@ -423,7 +424,7 @@ const ProductDetailPage: React.FC = () => {
         ? "https://schema.org/InStock"
         : "https://schema.org/OutOfStock",
       seller: { "@type": "Organization", name: "Belgomla" },
-    },
+    } }),
     ...(reviewCount > 0 && ratingValue > 0
       ? {
           aggregateRating: {
@@ -438,11 +439,8 @@ const ProductDetailPage: React.FC = () => {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
     itemListElement: [
-      // Built from wherever the page is actually being served. A domain
-      // written in here goes stale the moment the site moves, and a breadcrumb
-      // pointing at somebody else's deployment is worse for search than none.
-      { "@type": "ListItem", position: 1, name: t("Home"), item: `${window.location.origin}/` },
-      { "@type": "ListItem", position: 2, name: t("Products"), item: `${window.location.origin}/products` },
+      { "@type": "ListItem", position: 1, name: t("Home"), item: `${SITE_ORIGIN}/` },
+      { "@type": "ListItem", position: 2, name: t("Products"), item: `${SITE_ORIGIN}/products` },
       { "@type": "ListItem", position: 3, name: product.name, item: pageUrl },
     ],
   };
@@ -485,9 +483,10 @@ const ProductDetailPage: React.FC = () => {
   return (
     <div className="min-h-screen bg-[var(--surface)]">
       <SEO
-        title={productName}
+        title={product.metaTitle || productName}
+        url={pageUrl}
         description={
-          (i18n.language === "ar" && product.descriptionAr ? product.descriptionAr : product.description)?.slice(0, 160) ||
+          product.metaDescription || (i18n.language === "ar" && product.descriptionAr ? product.descriptionAr : product.description)?.slice(0, 160) ||
           `${productName} — available on Belgomla, Egypt's IT & networking marketplace.`
         }
         image={product.images?.[0]?.url}

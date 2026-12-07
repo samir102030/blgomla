@@ -67,7 +67,7 @@ const RequestsPage: React.FC = () => {
       await axiosInstance.post(`/brand-requests/${requestId}/approve`);
       toast.success(t("requests.brandApproved"));
       fetchRequests();
-    } catch (error) {
+    } catch {
       toast.error(t("requests.brandApproveFailed"));
     }
   };
@@ -84,7 +84,7 @@ const RequestsPage: React.FC = () => {
       });
       toast.success(t("requests.brandRejected"));
       fetchRequests();
-    } catch (error) {
+    } catch {
       toast.error(t("requests.brandRejectFailed"));
     }
   };
@@ -94,7 +94,7 @@ const RequestsPage: React.FC = () => {
       await axiosInstance.post(`/category-requests/${requestId}/approve`);
       toast.success(t("requests.categoryApproved"));
       fetchRequests();
-    } catch (error) {
+    } catch {
       toast.error(t("requests.categoryApproveFailed"));
     }
   };
@@ -111,7 +111,7 @@ const RequestsPage: React.FC = () => {
       });
       toast.success(t("requests.categoryRejected"));
       fetchRequests();
-    } catch (error) {
+    } catch {
       toast.error(t("requests.categoryRejectFailed"));
     }
   };

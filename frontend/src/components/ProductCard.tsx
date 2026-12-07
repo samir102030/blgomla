@@ -9,6 +9,7 @@ import { cldImg, cldSrcSet } from "../lib/cldImage";
 
 interface ProductCardProps {
   id: string;
+  slug?: string;
   name: string;
   nameAr?: string;
   price: number;
@@ -30,6 +31,7 @@ interface ProductCardProps {
 
 const ProductCard: React.FC<ProductCardProps> = ({
   id,
+  slug,
   name,
   nameAr,
   price,
@@ -47,6 +49,7 @@ const ProductCard: React.FC<ProductCardProps> = ({
   isInStock,
   priority = false,
 }) => {
+  const productHref = `/product/${encodeURIComponent(slug || id)}`;
   const { t, i18n } = useTranslation();
   const displayName = i18n.language === "ar" && nameAr ? nameAr : name;
   const navigate = useNavigate();
@@ -93,7 +96,7 @@ const ProductCard: React.FC<ProductCardProps> = ({
       : t("In Stock")
     : t("Out of Stock");
   const stockBadgeClasses = hasStock
-    ? "text-emerald-600 bg-emerald-50 dark:text-emerald-400 dark:bg-emerald-900/30"
+    ? "text-emerald-800 bg-emerald-50 dark:text-emerald-400 dark:bg-emerald-900/30"
     : "text-red-600 bg-red-50 dark:text-red-400 dark:bg-red-900/30";
 
   const handleCompare = () => {
@@ -159,6 +162,9 @@ const ProductCard: React.FC<ProductCardProps> = ({
 
       {/* Wishlist Button */}
       <button
+        type="button"
+        aria-label={t("Wishlist")}
+        aria-pressed={isWishlisted}
         onClick={toggleWishlist}
         disabled={isLoading}
         className="absolute top-3 ltr:right-3 rtl:left-3 z-10 w-9 h-9 rounded-xl bg-[var(--surface)]/90 backdrop-blur-sm border border-[var(--border)] flex items-center justify-center hover:border-red-300 hover:bg-red-50 dark:hover:bg-red-900/20 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
@@ -196,6 +202,7 @@ const ProductCard: React.FC<ProductCardProps> = ({
         onClick={handleCompare}
         title={t("Compare")}
         aria-label={t("Compare")}
+        aria-pressed={inCompare}
         className={`absolute top-14 ltr:right-3 rtl:left-3 z-10 w-9 h-9 rounded-xl backdrop-blur-sm border flex items-center justify-center transition-all duration-200 shadow-sm ${
           inCompare
             ? "bg-[var(--brand-primary)] border-[var(--brand-primary)] text-white"
@@ -213,7 +220,7 @@ const ProductCard: React.FC<ProductCardProps> = ({
         {!imgLoaded && (
           <div className="absolute inset-0 animate-shimmer rounded-t-2xl" />
         )}
-        <Link to={`/product/${id}`} className="flex items-center justify-center w-full py-2">
+        <Link to={productHref} className="flex items-center justify-center w-full py-2">
           <img
             src={cldImg(image, { w: 400 })}
             srcSet={cldSrcSet(image, 200)}
@@ -239,7 +246,7 @@ const ProductCard: React.FC<ProductCardProps> = ({
         {/* Quick View overlay */}
         <div className="absolute bottom-0 left-0 right-0 translate-y-full group-hover:translate-y-0 transition-transform duration-300 ease-out">
           <Link
-            to={`/product/${id}`}
+            to={productHref}
             className="flex items-center justify-center gap-2 w-full py-2.5 bg-[var(--brand-primary)] text-white text-xs sm:text-sm font-semibold hover:bg-[var(--brand-primary-hover)] transition-colors"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -253,7 +260,7 @@ const ProductCard: React.FC<ProductCardProps> = ({
 
       {/* Product Info */}
       <div className="p-4 sm:p-5 flex flex-col flex-grow">
-        <Link to={`/product/${id}`}>
+        <Link to={productHref}>
           <h3 className="text-sm sm:text-base font-semibold text-[var(--text)] mb-1.5 line-clamp-2 min-h-[2.5rem] sm:min-h-[2.75rem] hover:text-[var(--brand-primary)] transition-colors cursor-pointer leading-snug">
             {displayName}
           </h3>
@@ -271,7 +278,7 @@ const ProductCard: React.FC<ProductCardProps> = ({
               </span>
             ) : null}
             {typeof stock === "number" && stock > 0 && stock <= 5 && (
-              <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-red-100 text-red-600">
+              <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-red-100 text-red-800">
                 {t("Only {{count}} left", { count: stock })}
               </span>
             )}

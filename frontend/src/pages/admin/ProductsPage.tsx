@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronLeftIcon, ChevronRightIcon, CubeIcon, ExclamationTriangleIcon, EyeIcon, FunnelIcon, MagnifyingGlassIcon, PencilIcon, PlusIcon, TrashIcon, XCircleIcon } from "@heroicons/react/24/outline";
 import toast from "react-hot-toast";
+import { useDebouncedSearch } from "../../hooks/useDebouncedSearch";
 import { useProductStore } from "../../stores/product.store";
 import { useBrandStore } from "../../stores/brand.store";
 import { useCategoryStore } from "../../stores/category.store";
@@ -26,6 +27,7 @@ const ProductsPage: React.FC = () => {
     return (i18n.language === "ar" && c.nameAr ? c.nameAr : c.name) || "";
   };
   const [searchTerm, setSearchTerm] = useState("");
+  const search = useDebouncedSearch(searchTerm);
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [isCreating, setIsCreating] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<any>(null);
@@ -91,27 +93,25 @@ const ProductsPage: React.FC = () => {
     fetchVendorsData();
   }, [fetchBrands, fetchCategories]);
 
-  // Fetch products based on user role with pagination
   useEffect(() => {
-    if (isAdminLike) {
-      fetchProducts({ audience: "public", page: currentPage, limit: pageSize });
-    } else if (user?.role === "store") {
-      fetchVendorStore();
-    }
-  }, [user?.role, fetchProducts, fetchVendorStore, currentPage, pageSize]);
+    if (user?.role === "store") fetchVendorStore();
+  }, [user?.role, fetchVendorStore]);
 
-  // Fetch products when vendor store is loaded
-  useEffect(() => {
-    if (user?.role === "store" && vendorStore?._id) {
-      fetchProducts({ audience: "public", storeId: vendorStore._id, page: currentPage, limit: pageSize });
+  const refreshProducts = useCallback(() => {
+    const params = { audience: "public", page: currentPage, limit: pageSize, search: search || undefined };
+    if (isAdminLike) fetchProducts(params);
+    else if (user?.role === "store" && vendorStore?._id) {
+      fetchProducts({ ...params, storeId: vendorStore._id });
     }
-  }, [user?.role, vendorStore?._id, fetchProducts, currentPage, pageSize]);
+  }, [isAdminLike, user?.role, vendorStore?._id, fetchProducts, currentPage, pageSize, search]);
+
+  useEffect(refreshProducts, [refreshProducts]);
 
   // Clear selection when page changes
   useEffect(() => {
     setSelectedIds(new Set());
     setShowBulkActions(false);
-  }, [currentPage]);
+  }, [currentPage, search]);
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -180,11 +180,6 @@ const ProductsPage: React.FC = () => {
   };
 
   const filteredProducts = products.filter((product) => {
-    // Search filter (name or SKU)
-    const matchesSearch =
-      (product.name || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (product._id || "").toLowerCase().includes(searchTerm.toLowerCase());
-
     // Category filter (legacy dropdown)
     const matchesCategory =
       categoryFilter === "all" ||
@@ -229,7 +224,6 @@ const ProductsPage: React.FC = () => {
         : (product.store as any)?._id === advancedFilters.vendor);
 
     return (
-      matchesSearch &&
       matchesCategory &&
       matchesBrand &&
       matchesAdvancedCategory &&
@@ -265,14 +259,6 @@ const ProductsPage: React.FC = () => {
   };
 
   // Helper function to refresh products based on user role
-  const refreshProducts = () => {
-    if (isAdminLike) {
-      fetchProducts({ audience: "public", page: currentPage, limit: pageSize });
-    } else if (user?.role === "store" && vendorStore?._id) {
-      fetchProducts({ audience: "public", storeId: vendorStore._id, page: currentPage, limit: pageSize });
-    }
-  };
-
   // Pagination helpers
   const totalPages = paginated?.pages ?? 1;
   const totalProducts = paginated?.total ?? products.length;
@@ -377,7 +363,7 @@ const ProductsPage: React.FC = () => {
       setBulkAction("");
       setBulkValue("");
       refreshProducts();
-    } catch (err) {
+    } catch {
       toast.error("Bulk update failed");
     } finally {
       setBulkUpdating(false);
@@ -560,7 +546,7 @@ const ProductsPage: React.FC = () => {
                 placeholder={t("product.searchPlaceholder")}
                 className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[var(--brand-primary)] focus:border-transparent"
                 value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
+                onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
               />
             </div>
           </div>

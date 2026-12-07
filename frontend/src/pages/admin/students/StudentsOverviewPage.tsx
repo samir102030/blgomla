@@ -3,7 +3,8 @@ import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import toast from "react-hot-toast";
 import { useStudentStore } from "../../../stores/student.store";
-import { Card, PageHead, btnGhost } from "./shared";
+import { Card, PageHead } from "./shared";
+import { btnGhost } from "./sharedControls";
 import ElectronicsPurgeCard from "../../../components/admin/ElectronicsPurgeCard";
 
 /**

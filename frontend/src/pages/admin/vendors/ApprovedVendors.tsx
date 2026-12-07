@@ -32,7 +32,7 @@ const ApprovedVendors: React.FC = () => {
       try {
         await updateVendorStatus(vendorId, 'suspended');
         toast.success(t('approvedVendors.suspendSuccess'));
-      } catch (error) {
+      } catch {
         toast.error(t('approvedVendors.suspendFailed'));
       }
     }

@@ -484,7 +484,7 @@ const CheckoutPage: React.FC = () => {
             }`,
             city: billingData.city.trim(),
             state: billingData.state?.trim() || "",
-            zipCode: billingData.zipCode?.trim() || "",
+            zipCode: billingData.zipCode?.trim() || undefined,
             country: billingData.country,
             isDefault: false,
             type: "Shipping" as const,
@@ -1047,8 +1047,7 @@ const CheckoutPage: React.FC = () => {
                           })
                         }
                         className="w-full px-2 sm:px-3 py-2 text-sm border border-[var(--border)] rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                        required
-                      />
+                                              />
                     </div>
                   </div>
 

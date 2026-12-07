@@ -4,7 +4,8 @@ import { useTranslation } from "react-i18next";
 import { useCategoryStore } from "../../stores/category.store";
 import { useHeroSlideStore } from "../../stores/heroSlide.store";
 import { categoryHref } from "../../lib/categoryLink";
-import { Arrow, Chevron, slideIcon } from "./icons";
+import { Arrow, Chevron } from "./icons";
+import { slideIcon } from "./slideIcons";
 
 /**
  * The Manus hero, ported from v3 of the design package as the six-slide

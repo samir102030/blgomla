@@ -46,31 +46,6 @@ const EMPTY_FILTERS: FilterState = {
   inStock: false,
 };
 
-// Pick a string id whether the field is a populated object or a raw id.
-const idOf = (field: any): string => {
-  if (!field) return "";
-  if (typeof field === "object") return field._id || "";
-  return String(field);
-};
-
-// Recursively collect a category and all its descendants. Visited-set
-// prevents infinite loops if the DB has a parent-child cycle.
-//
-// The parent comparison goes through idOf: the categories endpoint populates
-// `parentCategory`, so matching it against a raw id found nothing and picking
-// a department showed only the products filed directly on it — which, in a
-// tree three levels deep, is usually none.
-const collectCategoryIds = (
-  rootId: string,
-  all: any[],
-  visited = new Set<string>()
-): string[] => {
-  if (visited.has(rootId)) return [];
-  visited.add(rootId);
-  const children = all.filter((c) => idOf(c.parentCategory) === rootId);
-  return [rootId, ...children.flatMap((c) => collectCategoryIds(c._id, all, visited))];
-};
-
 /**
  * Categories and brands travel as a comma-separated list.
  *
@@ -147,7 +122,10 @@ const ProductsContent: React.FC = () => {
     setSearchParams(toQuery(nextFilters, nextSort), { replace: true });
   };
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
-  const [currentPage, setCurrentPage] = useState(1);
+  const query = searchParams.toString();
+  const [pagination, setPagination] = useState({ query, page: 1 });
+  const currentPage = pagination.query === query ? pagination.page : 1;
+  const setCurrentPage = (page: number) => setPagination({ query, page });
   /**
    * A page holds whole rows, whatever the screen is.
    *
@@ -189,13 +167,6 @@ const ProductsContent: React.FC = () => {
     fetchCategories();
   }, [fetchBrands, fetchCategories]);
 
-  // Any change to the filters — from the sidebar or from the menu upstairs —
-  // starts the results again from the first page.
-  const query = searchParams.toString();
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [query]);
-
   // Build category-name lookup once so search can match by category name.
   const categoryNameById = useMemo(() => {
     const m = new Map<string, string>();
@@ -226,7 +197,7 @@ const ProductsContent: React.FC = () => {
    * rather than a substring of the fields that happened to be loaded.
    */
   useEffect(() => {
-    let cancelled = false;
+    const request = new AbortController();
 
     const params: Record<string, string | number> = {
       page: currentPage,
@@ -247,35 +218,33 @@ const ProductsContent: React.FC = () => {
     setError(undefined);
 
     axiosInstance
-      .get("/products/storefront", { params })
+      .get("/products/storefront", { params, signal: request.signal })
       .then(({ data }: any) => {
-        if (cancelled) return;
+        if (request.signal.aborted) return;
         setRows(data.data || []);
         setTotalProducts(data.total ?? 0);
       })
       .catch((err: any) => {
-        if (cancelled) return;
+        if (request.signal.aborted) return;
         setRows([]);
         setTotalProducts(0);
         setError(err?.response?.data?.message || err.message);
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!request.signal.aborted) setLoading(false);
       });
 
     // `query` is the whole filter state and the sort, both of which live in the
     // address bar. Depending on it rather than on the objects derived from it
     // keeps this from re-firing on every render.
-    return () => {
-      cancelled = true;
-    };
+    return () => request.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, currentPage, pageSize]);
 
   const totalPages = Math.max(1, Math.ceil(totalProducts / pageSize));
   useEffect(() => {
-    if (currentPage > totalPages) setCurrentPage(totalPages);
-  }, [currentPage, totalPages]);
+    if (!loading && currentPage > totalPages) setPagination({ query, page: totalPages });
+  }, [currentPage, loading, query, totalPages]);
   const startIndex = (currentPage - 1) * pageSize;
   const endIndex = startIndex + rows.length;
   const currentProducts = rows;
@@ -480,14 +449,14 @@ const ProductsContent: React.FC = () => {
             </div>
 
             {/* Products Grid */}
-            <div className={
+            <div aria-busy={loading} className={
               viewMode === "grid"
                 ? "grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2.5 sm:gap-3 lg:gap-4"
                 : "flex flex-col gap-3"
             }>
               {loading ? (
                 Array.from({ length: pageSize }).map((_, i) => (
-                  <ProductCardSkeleton key={i} />
+                  <ProductCardSkeleton key={i} catalogue />
                 ))
               ) : error ? (
                 <div className="col-span-full text-center py-12">
@@ -499,6 +468,8 @@ const ProductsContent: React.FC = () => {
                   <ProductCard
                     key={product._id}
                     id={product._id!}
+                    slug={product.slug}
+                    priority={product === currentProducts[0]}
                     name={product.name}
                     nameAr={product.nameAr}
                     price={getBaseUnitPrice(product)}
@@ -522,7 +493,7 @@ const ProductsContent: React.FC = () => {
               <div className="flex justify-center mt-8">
                 <div className="flex items-center gap-1.5 bg-[var(--surface)] border border-[var(--border)] rounded-xl p-1.5 shadow-sm">
                   <button
-                    onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
+                    onClick={() => setCurrentPage(Math.max(currentPage - 1, 1))}
                     disabled={currentPage === 1}
                     aria-label={t("Previous page")}
                     className="px-3 py-2 rounded-lg text-sm font-medium text-[var(--text-muted)] hover:bg-[var(--surface-2)] disabled:opacity-30 disabled:cursor-not-allowed transition-all"
@@ -550,7 +521,7 @@ const ProductsContent: React.FC = () => {
                       </React.Fragment>
                     ))}
                   <button
-                    onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
+                    onClick={() => setCurrentPage(Math.min(currentPage + 1, totalPages))}
                     disabled={currentPage === totalPages}
                     aria-label={t("Next page")}
                     className="px-3 py-2 rounded-lg text-sm font-medium text-[var(--text-muted)] hover:bg-[var(--surface-2)] disabled:opacity-30 disabled:cursor-not-allowed transition-all"

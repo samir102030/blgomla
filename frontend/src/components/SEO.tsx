@@ -16,6 +16,7 @@ const DEFAULT_TITLE = "Belgomla — IT & Networking Marketplace";
 const DEFAULT_DESCRIPTION =
   "Egypt's premier marketplace for IT, networking, and technology products. Shop routers, switches, cables, servers, and more at the best prices.";
 const DEFAULT_IMAGE = "/icons/og-image.png";
+export const SITE_ORIGIN = "https://www.belgmla.com";
 const SITE_NAME = "Belgomla";
 
 const SEO: React.FC<SEOProps> = ({
@@ -28,9 +29,15 @@ const SEO: React.FC<SEOProps> = ({
   jsonLd,
 }) => {
   const fullTitle = title ? `${title} | ${SITE_NAME}` : DEFAULT_TITLE;
-  const canonicalUrl =
-    url ||
-    (typeof window !== "undefined" ? window.location.href : undefined);
+  const path = url
+    ? new URL(url, SITE_ORIGIN)
+    : new URL(typeof window === "undefined" ? "/" : window.location.href, SITE_ORIGIN);
+  const canonical = new URL(path.pathname + path.search, SITE_ORIGIN);
+  for (const key of [...canonical.searchParams.keys()]) {
+    if (/^utm_/i.test(key) || ["gclid", "fbclid"].includes(key)) canonical.searchParams.delete(key);
+  }
+  const canonicalUrl = canonical.href;
+  const socialImage = new URL(image || DEFAULT_IMAGE, SITE_ORIGIN).href;
   const jsonLdBlocks = jsonLd
     ? Array.isArray(jsonLd)
       ? jsonLd
@@ -56,14 +63,14 @@ const SEO: React.FC<SEOProps> = ({
       <meta property="og:description" content={description} />
       <meta property="og:type" content={type} />
       <meta property="og:site_name" content={SITE_NAME} />
-      <meta property="og:image" content={image} />
+      <meta property="og:image" content={socialImage} />
       {canonicalUrl && <meta property="og:url" content={canonicalUrl} />}
 
       {/* Twitter */}
       <meta name="twitter:card" content="summary_large_image" />
       <meta name="twitter:title" content={fullTitle} />
       <meta name="twitter:description" content={description} />
-      <meta name="twitter:image" content={image} />
+      <meta name="twitter:image" content={socialImage} />
     </Helmet>
   );
 };

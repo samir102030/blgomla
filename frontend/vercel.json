@@ -8,7 +8,16 @@
       "source": "/image-backup/(.*)",
       "destination": "https://raw.githubusercontent.com/samir102030/blgomla/images/$1"
     },
-    { "source": "/(.*)", "destination": "/index.html" }
+    { "source": "/", "destination": "/index.html" },
+    {
+      "source": "/:page(contact|terms|privacy|brands|products|deals|electronics|students|compare|login|forgot-password|verify-email|cart|checkout|wishlist|collections|installations|installation|account|notifications|vendor-registration|vendor-registration-success|dashboard|vendor)",
+      "destination": "/index.html"
+    },
+    { "source": "/:section(product|collections|reset-password|order-confirmation)/:id", "destination": "/index.html" },
+    { "source": "/:section(electronics|students)/verify/:token", "destination": "/index.html" },
+    { "source": "/orders/:id/track", "destination": "/index.html" },
+    { "source": "/account/notifications", "destination": "/index.html" },
+    { "source": "/:section(dashboard|vendor)/:subpath+", "destination": "/index.html" }
   ],
   "headers": [
     {

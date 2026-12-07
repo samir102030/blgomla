@@ -3,7 +3,8 @@ import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import toast from "react-hot-toast";
 import { useStudentStore, type ProgramSettings } from "../../../stores/student.store";
-import { Card, Field, PageHead, btnPrimary, inputCls } from "./shared";
+import { Card, Field, PageHead } from "./shared";
+import { btnPrimary, inputCls } from "./sharedControls";
 
 /**
  * What a verified student gets, and how often it comes back.

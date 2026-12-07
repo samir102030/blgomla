@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { ArrowTrendingUpIcon, BanknotesIcon, BuildingStorefrontIcon, ChartBarIcon, Cog6ToothIcon, CubeIcon, MegaphoneIcon, ShoppingCartIcon, SpeakerWaveIcon, UsersIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { BanknotesIcon, BuildingStorefrontIcon, ChartBarIcon, CubeIcon, MegaphoneIcon, ShoppingCartIcon, SpeakerWaveIcon, StarIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { Link, useLocation } from 'react-router-dom';
+import { useCan } from '../../lib/permissions';
 
 interface VendorSidebarProps {
   isOpen: boolean;
@@ -9,6 +10,7 @@ interface VendorSidebarProps {
 
 const VendorSidebar: React.FC<VendorSidebarProps> = ({ isOpen, onClose }) => {
   const location = useLocation();
+  const can = useCan();
   const [expandedMenus, setExpandedMenus] = useState<string[]>([]);
 
   const menuItems = [
@@ -30,8 +32,7 @@ const VendorSidebar: React.FC<VendorSidebarProps> = ({ isOpen, onClose }) => {
       path: '/vendor/products',
       children: [
         { title: 'All Products', path: '/vendor/products' },
-        { title: 'Add Product', path: '/vendor/products/add' },
-        { title: 'Inventory', path: '/vendor/products/inventory' },
+        ...(can('products.create') ? [{ title: 'Add Product', path: '/vendor/products/add' }] : []),
         { title: 'Collections', path: '/vendor/collections' },
       ]
     },
@@ -47,35 +48,8 @@ const VendorSidebar: React.FC<VendorSidebarProps> = ({ isOpen, onClose }) => {
         { title: 'Returns', path: '/vendor/returns' }
       ]
     },
-    {
-      title: 'Analytics',
-      icon: ArrowTrendingUpIcon,
-      path: '/vendor/analytics',
-      children: [
-        { title: 'Overview', path: '/vendor/analytics' },
-        { title: 'Sales Analytics', path: '/vendor/analytics/sales' },
-        { title: 'Product Analytics', path: '/vendor/analytics/products' }
-      ]
-    },
-    {
-      title: 'Customers',
-      icon: UsersIcon,
-      path: '/vendor/customers',
-      children: [
-        { title: 'All Customers', path: '/vendor/customers' },
-        { title: 'Reviews', path: '/vendor/reviews' }
-      ]
-    },
-    {
-      title: 'Marketing',
-      icon: MegaphoneIcon,
-      path: '/vendor/marketing',
-      children: [
-        { title: 'Overview', path: '/vendor/marketing' },
-        { title: 'Promotions', path: '/vendor/marketing/promotions' },
-        { title: 'Coupons', path: '/vendor/marketing/coupons' }
-      ]
-    },
+    ...(can('reviews.view') ? [{ title: 'Reviews', icon: StarIcon, path: '/vendor/reviews', children: [] }] : []),
+    ...(can('coupons.view') ? [{ title: 'Coupons', icon: MegaphoneIcon, path: '/vendor/marketing/coupons', children: [] }] : []),
     {
       title: 'Payouts',
       icon: BanknotesIcon,
@@ -83,24 +57,10 @@ const VendorSidebar: React.FC<VendorSidebarProps> = ({ isOpen, onClose }) => {
       children: []
     },
     {
-      title: 'Settings',
-      icon: Cog6ToothIcon,
-      path: '/vendor/settings',
-      children: [
-        { title: 'Profile', path: '/vendor/settings/profile' },
-        { title: 'Notifications', path: '/vendor/settings/notifications' },
-        { title: 'Billing', path: '/vendor/settings/billing' }
-      ]
-    },
-    {
       title: 'Support',
       icon: SpeakerWaveIcon,
-      path: '/vendor/support',
-      children: [
-        { title: 'Help Center', path: '/vendor/support' },
-        { title: 'Support Tickets', path: '/vendor/support/tickets' },
-        { title: 'Documentation', path: '/vendor/support/documentation' }
-      ]
+      path: '/contact',
+      children: []
     }
   ];
 

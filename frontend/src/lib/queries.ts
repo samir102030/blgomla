@@ -48,7 +48,7 @@ export const useHomeFeed = () => {
   return useQuery<HomeFeed>({
     queryKey: queryKeys.homeFeed(i18n.language),
     queryFn: async () => {
-      const { data } = await axiosInstance.get("/home-feed");
+      const { data } = await axiosInstance.get("/home-feed", { params: { compact: 1 } });
       return data?.data ?? {};
     },
     staleTime: 60_000,

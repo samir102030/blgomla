@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { StarIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { toast } from "react-hot-toast";
 // For the reader's language only — the rest of this page is still hardcoded
 // English, which is a separate job from making its category list real.
 import { useTranslation } from "react-i18next";
+import { useDebouncedSearch } from "../../hooks/useDebouncedSearch";
 import { useProductStore } from "../../stores/product.store";
 import { useBrandStore } from "../../stores/brand.store";
 import { useCategoryStore } from "../../stores/category.store";
@@ -13,11 +14,12 @@ import type { Category } from "../../types/category.type";
 import BulkProductUpload from "../../components/vendor/BulkProductUpload";
 import { useMoney } from "../../lib/money";
 
-const VendorProductManagement: React.FC = () => {
+const VendorProductManagement: React.FC<{ openCreation?: boolean }> = ({ openCreation = false }) => {
   const money = useMoney();
   const { i18n } = useTranslation();
   const {
     products,
+    paginated,
     loading,
     /*
       The dashboard listing, not the storefront's.
@@ -46,10 +48,12 @@ const VendorProductManagement: React.FC = () => {
   const { categories: allCategories, fetchCategories } = useCategoryStore();
   const { vendorStore, fetchVendorStore } = useVendorStore();
 
-  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showCreateModal, setShowCreateModal] = useState(openCreation);
   const [showBulkUpload, setShowBulkUpload] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
+  const search = useDebouncedSearch(searchTerm);
+  const [page, setPage] = useState(1);
   const [categoryFilter, setCategoryFilter] = useState("");
   const [activeTab, setActiveTab] = useState<"all" | "pending">("all");
 
@@ -73,11 +77,16 @@ const VendorProductManagement: React.FC = () => {
     fetchCategories();
   }, [fetchVendorStore, fetchBrands, fetchCategories]);
 
-  useEffect(() => {
-    if (vendorStore?._id) {
-      fetchProducts({ storeId: vendorStore._id });
-    }
-  }, [fetchProducts, vendorStore?._id]);
+  const refreshProducts = useCallback(() => {
+    if (!vendorStore?._id) return;
+    return fetchProducts({
+      storeId: vendorStore._id, page, limit: 25, search: search || undefined,
+      categoryId: categoryFilter || undefined,
+      hasPendingRequests: activeTab === "pending" ? true : undefined,
+    });
+  }, [fetchProducts, vendorStore?._id, page, search, categoryFilter, activeTab]);
+
+  useEffect(() => { void refreshProducts(); }, [refreshProducts]);
 
   const resetForm = () => {
     setProductForm({
@@ -111,7 +120,7 @@ const VendorProductManagement: React.FC = () => {
       setShowCreateModal(false);
       resetForm();
       if (vendorStore?._id) {
-        fetchProducts({ storeId: vendorStore._id });
+        void refreshProducts();
       }
     } catch {
       toast.error("Failed to save product");
@@ -148,7 +157,7 @@ const VendorProductManagement: React.FC = () => {
         await deleteProduct(productId);
         toast.success("Product deleted successfully!");
         if (vendorStore?._id) {
-          fetchProducts({ storeId: vendorStore._id });
+          void refreshProducts();
         }
       } catch {
         toast.error("Failed to delete product");
@@ -156,24 +165,8 @@ const VendorProductManagement: React.FC = () => {
     }
   };
 
-  const filteredProducts = products.filter((product) => {
-    const matchesSearch =
-      product.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (product.description &&
-        product.description.toLowerCase().includes(searchTerm.toLowerCase()));
-    // `product.category` arrives as an id or as a populated category, and the
-    // filter holds an id. Comparing the raw field to it was never true.
-    const productCategoryId =
-      typeof product.category === "string"
-        ? product.category
-        : product.category?._id || "";
-    const matchesCategory =
-      !categoryFilter || productCategoryId === categoryFilter;
-    const matchesTab =
-      activeTab === "all" ||
-      (activeTab === "pending" && (product as any).hasPendingRequests === true);
-    return matchesSearch && matchesCategory && matchesTab;
-  });
+  const filteredProducts = products;
+  const totalPages = paginated?.pages ?? 1;
 
   const pendingCount = products.filter(
     (p) => (p as any).hasPendingRequests === true
@@ -270,7 +263,7 @@ const VendorProductManagement: React.FC = () => {
       {showBulkUpload && (
         <BulkProductUpload onUploadComplete={() => {
           if (vendorStore?._id) {
-            fetchProducts({ storeId: vendorStore._id });
+            void refreshProducts();
           }
         }} />
       )}
@@ -280,7 +273,7 @@ const VendorProductManagement: React.FC = () => {
         <div className="border-b">
           <div className="flex overflow-x-auto">
             <button
-              onClick={() => setActiveTab("all")}
+              onClick={() => { setActiveTab("all"); setPage(1); }}
               className={`px-4 sm:px-6 py-3 font-medium text-sm transition-colors flex-shrink-0 whitespace-nowrap ${
                 activeTab === "all"
                   ? "border-b-2 border-yellow-500 text-gray-900 bg-yellow-50"
@@ -290,7 +283,7 @@ const VendorProductManagement: React.FC = () => {
               All Products ({products.length})
             </button>
             <button
-              onClick={() => setActiveTab("pending")}
+              onClick={() => { setActiveTab("pending"); setPage(1); }}
               className={`px-4 sm:px-6 py-3 font-medium text-sm transition-colors flex-shrink-0 whitespace-nowrap ${
                 activeTab === "pending"
                   ? "border-b-2 border-yellow-500 text-gray-900 bg-yellow-50"
@@ -311,14 +304,14 @@ const VendorProductManagement: React.FC = () => {
               type="text"
               placeholder="Search products..."
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              onChange={(e) => { setSearchTerm(e.target.value); setPage(1); }}
               className="w-full px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-yellow-500"
             />
           </div>
           <div>
             <select
               value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
+              onChange={(e) => { setCategoryFilter(e.target.value); setPage(1); }}
               className="px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-yellow-500"
             >
               <option value="">All Categories</option>
@@ -628,6 +621,13 @@ const VendorProductManagement: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+      {totalPages > 1 && (
+        <nav aria-label="Products pagination" className="flex items-center justify-center gap-4">
+          <button type="button" disabled={page <= 1 || loading} onClick={() => setPage(page - 1)}>Previous page</button>
+          <span>{page} / {totalPages}</span>
+          <button type="button" disabled={page >= totalPages || loading} onClick={() => setPage(page + 1)}>Next page</button>
+        </nav>
       )}
     </div>
   );

@@ -2,7 +2,8 @@ import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import toast from "react-hot-toast";
 import { useStudentStore, type StudentStatus } from "../../../stores/student.store";
-import { Card, PageHead, STATUS_TONE, btnGhost, inputCls } from "./shared";
+import { Card, PageHead } from "./shared";
+import { STATUS_TONE, btnGhost, inputCls } from "./sharedControls";
 
 /** Everyone who applied, and the three decisions available on each of them. */
 

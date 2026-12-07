@@ -60,11 +60,11 @@ interface Order {
   };
 }
 
-const OrdersPage: React.FC = () => {
+const OrdersPage: React.FC<{ initialStatus?: string }> = ({ initialStatus = "all" }) => {
   const { t } = useTranslation();
   const money = useMoney();
   const [searchTerm, setSearchTerm] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState(initialStatus);
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

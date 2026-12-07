@@ -96,7 +96,7 @@ const aimAt = (img: HTMLImageElement, mirror: string) => {
   img.src = mirror;
 };
 
-const useMirror = (img: HTMLImageElement): boolean => {
+const tryMirror = (img: HTMLImageElement): boolean => {
   if (img.dataset.mirrorTried) return false;
   const original = img.dataset.originalSrc || img.currentSrc || img.src;
 
@@ -141,7 +141,7 @@ const paintPlaceholder = (img: HTMLImageElement) => {
 
 /** Applied by both paths, so a give-up looks the same however it was reached. */
 const giveUp = (img: HTMLImageElement) => {
-  if (useMirror(img)) return;
+  if (tryMirror(img)) return;
   paintPlaceholder(img);
 };
 
@@ -274,7 +274,7 @@ export const installImageFallback = () => {
       // One retry against the original host is a fair allowance for a busy
       // moment. A second failure is better answered by a different host than
       // by asking the same one a third time.
-      if (tried >= 1 && useMirror(target)) return;
+      if (tried >= 1 && tryMirror(target)) return;
 
       if (tried < RETRY_DELAYS_MS.length && !target.src.startsWith("data:")) {
         target.dataset.retried = String(tried + 1);

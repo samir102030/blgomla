@@ -25,25 +25,33 @@ import { categoryFilterValue, pooledCategoryIds } from "../utils/categoryTree.js
 import mongoose from "mongoose";
 import { resolveProductStore } from "../utils/houseStore.js";
 
-const CATEGORY_VOCAB_TTL_MS = 5 * 60 * 1000;
-let categoryVocab = { at: 0, rows: null };
+const SEARCH_VOCAB_TTL_MS = 5 * 60 * 1000;
+let searchVocabulary = { expiresAt: 0, pending: null };
 
-const departmentNames = async () => {
-  const now = Date.now();
-  if (categoryVocab.rows && now - categoryVocab.at < CATEGORY_VOCAB_TTL_MS) {
-    return categoryVocab.rows;
+const loadSearchVocabulary = async () => {
+  if (searchVocabulary.expiresAt > Date.now()) return searchVocabulary.pending;
+  const pending = Promise.all([
+    Category.find({ deleted: { $ne: true } }).select("_id name nameAr").lean(),
+    Brand.find({ isActive: true, deleted: { $ne: true } }).select("_id name nameAr").lean(),
+  ]);
+  searchVocabulary = { expiresAt: Date.now() + SEARCH_VOCAB_TTL_MS, pending };
+  try {
+    return await pending;
+  } catch (error) {
+    if (searchVocabulary.pending === pending) searchVocabulary.expiresAt = 0;
+    throw error;
   }
-  const rows = await Category.find({ deleted: { $ne: true } })
-    .select("_id name nameAr")
-    .lean();
-  categoryVocab = { at: now, rows };
-  return rows;
 };
 
-const buildSearchFilter = async (raw) => {
+const buildSearchFilter = async (raw, { managed = false } = {}) => {
   const search = catalogueSearch(raw);
-  if (!search.tokens.length) return null;
-  return { clauses: productSearchClauses(search, await departmentNames()), rank: catalogueRank(search) };
+  if (!search.tokens.length && search.maxPrice === undefined) return null;
+  const [departments, brands] = search.tokens.length ? await loadSearchVocabulary() : [];
+  let clauses = productSearchClauses(search, departments, brands, { includeDescription: managed });
+  if (managed && /^[a-f\d]{24}$/i.test(String(raw).trim())) {
+    clauses = [{ $or: [{ _id: new mongoose.Types.ObjectId(String(raw).trim()) }, { $and: clauses }] }];
+  }
+  return { clauses, rank: catalogueRank(search), maxPrice: search.maxPrice };
 };
 
 const normalizeBulkPricing = (bulkPricing = []) => {
@@ -200,8 +208,8 @@ export const getAllProducts = controllerWrapper(
   async (req, res) => {
     const { page = 1, limit = 20, search, ...filters } = req.query;
     const filter = {};
-    const searchPlan = await buildSearchFilter(search);
-    if (searchPlan) filter.$and = searchPlan.clauses;
+    const searchPlan = await buildSearchFilter(search, { managed: Boolean(req.user) });
+    if (searchPlan?.clauses.length) filter.$and = searchPlan.clauses;
     // Searching by name reaches the unpublished section; browsing does not.
     if (searchPlan) filter.audience = ANY_AUDIENCE;
 
@@ -310,10 +318,15 @@ export const getAllProducts = controllerWrapper(
     if (filters.saleActive !== undefined) filter.saleActive = toBool(filters.saleActive);
     if (filters.deleted !== undefined) filter.deleted = toBool(filters.deleted);
     if (filters.approvalStatus) filter.approvalStatus = filters.approvalStatus;
-    if (filters.minPrice || filters.maxPrice) {
+    if (req.user && filters.hasPendingRequests === "true") filter.hasPendingRequests = true;
+    if (filters.minPrice || filters.maxPrice || searchPlan?.maxPrice !== undefined) {
       filter.price = {};
       if (filters.minPrice) filter.price.$gte = Number(filters.minPrice);
       if (filters.maxPrice) filter.price.$lte = Number(filters.maxPrice);
+      if (searchPlan?.maxPrice !== undefined) {
+        filter.price.$gt = 0;
+        filter.price.$lte = Math.min(filter.price.$lte ?? Infinity, searchPlan.maxPrice);
+      }
     }
 
     /*
@@ -370,6 +383,10 @@ export const getSearchSuggestions = controllerWrapper(
 
     const search = catalogueSearch(raw, { autocomplete: true });
     const rxs = search.tokens;
+    if (!rxs.length) {
+      return res.status(200).json({ success: true, products: [], brands: [], categories: [] });
+    }
+    const vocabulary = await loadSearchVocabulary();
 
     const productFilter = {
       isActive: true,
@@ -378,7 +395,8 @@ export const getSearchSuggestions = controllerWrapper(
       // Same rule as the full search: typing a name finds the product even
       // while its section is unpublished.
       audience: ANY_AUDIENCE,
-      $and: productSearchClauses(search),
+      $and: productSearchClauses(search, ...vocabulary),
+      ...(search.maxPrice === undefined ? {} : { price: { $gt: 0, $lte: search.maxPrice } }),
     };
 
     // Brands/categories: match any token on name or nameAr.
@@ -394,7 +412,7 @@ export const getSearchSuggestions = controllerWrapper(
         { $limit: 6 },
         { $project: { name: 1, nameAr: 1, slug: 1, price: 1, salePercentage: 1, saleActive: 1, images: 1 } },
       ]),
-      Brand.find(orNameFilter).select("name nameAr slug logo").limit(4).lean(),
+      Brand.find({ ...orNameFilter, isActive: true, deleted: { $ne: true } }).select("name nameAr slug logo").limit(4).lean(),
       // Products are findable while their section is unpublished; the section
       // itself is not something to suggest browsing into.
       Category.find({ ...orNameFilter, isActive: true }).select("name nameAr slug").limit(4).lean(),
@@ -678,7 +696,7 @@ export const getStorefrontProducts = controllerWrapper(
     };
 
     const searchPlan = await buildSearchFilter(search);
-    if (searchPlan) query.$and = searchPlan.clauses;
+    if (searchPlan?.clauses.length) query.$and = searchPlan.clauses;
     if (searchPlan) query.audience = ANY_AUDIENCE;
     // A category selected from the menu may be a branch rather than a leaf, and
     // products hang off the leaves. Matching the subtree is what makes clicking
@@ -715,10 +733,14 @@ export const getStorefrontProducts = controllerWrapper(
       query.salePercentage = { $gt: 0 };
     }
     if (rating) query.rating = { $gte: Number(rating) };
-    if (minPrice || maxPrice) {
+    if (minPrice || maxPrice || searchPlan?.maxPrice !== undefined) {
       query.price = {};
       if (minPrice) query.price.$gte = Number(minPrice);
       if (maxPrice) query.price.$lte = Number(maxPrice);
+      if (searchPlan?.maxPrice !== undefined) {
+        query.price.$gt = 0;
+        query.price.$lte = Math.min(query.price.$lte ?? Infinity, searchPlan.maxPrice);
+      }
     }
 
     const rank = searchPlan && (!sortBy || sortBy === "relevance") ? searchPlan.rank : null;
@@ -732,6 +754,9 @@ export const getStorefrontProducts = controllerWrapper(
       case "name_asc": sortOption = { name: 1 }; break;
       case "name_desc": sortOption = { name: -1 }; break;
     }
+
+    // Stable pagination for products with the same price or import timestamp.
+    sortOption._id = sortOption._id ?? 1;
 
     const mongooseQuery = Product.find(query)
       .populate("brand", "name slug logo")

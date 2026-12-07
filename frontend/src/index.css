@@ -121,7 +121,8 @@ body { padding-bottom: var(--mobile-nav-h); }
   --surface-3: #e6eaf2;
   --text: #0f172a;
   --text-muted: #5b6577;
-  --text-subtle: #8d96a8;
+  --text-subtle: #5b6577;
+  --action-text: #006a95;
   --border: #e6eaf2;
   --border-strong: #cbd5e1;
   /* Hairline used on premium surfaces — softer than --border, reads as a seam
@@ -196,7 +197,8 @@ body { padding-bottom: var(--mobile-nav-h); }
   --surface-3: #262630;
   --text: #F5F1EA;
   --text-muted: #9c9caa;
-  --text-subtle: #6B6B78;
+  --text-subtle: #9c9caa;
+  --action-text: #73d5ff;
   --border: #262630;
   --border-strong: #3a3a48;
   --hairline: rgba(245, 241, 234, 0.08);

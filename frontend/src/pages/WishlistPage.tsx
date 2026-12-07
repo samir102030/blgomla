@@ -52,7 +52,7 @@ const WishlistPage: React.FC = () => {
     try {
       await addToCart(productId, 1);
       toast.success(t("wishlist.addedToCart", "Added to cart!"));
-    } catch (error) {
+    } catch {
       toast.error(t("wishlist.addToCartError", "Failed to add to cart"));
     } finally {
       setAddingToCartId(null);

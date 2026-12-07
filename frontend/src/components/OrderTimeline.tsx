@@ -27,7 +27,7 @@ const statusConfig: Record<string, { icon: ComponentType<SVGProps<SVGSVGElement>
   refunded: { icon: BanknotesIcon, color: "text-gray-600", bgColor: "bg-gray-100 dark:bg-gray-900/30" },
 };
 
-const OrderTimeline: React.FC<OrderTimelineProps> = ({ events, currentStatus: _currentStatus }) => {
+const OrderTimeline: React.FC<OrderTimelineProps> = ({ events }) => {
   const { t } = useTranslation();
 
   if (!events || events.length === 0) {

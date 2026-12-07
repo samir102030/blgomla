@@ -10,9 +10,12 @@ import EditCouponModal from "../../components/EditCouponModal";
 import DeleteCouponModal from "../../components/DeleteCouponModal";
 import ViewCouponModal from "../../components/ViewCouponModal";
 
+import { useCan } from "../../lib/permissions";
+
 const CouponsPage: React.FC = () => {
   const { t } = useTranslation();
   const money = useMoney();
+  const can = useCan();
   const [searchTerm, setSearchTerm] = useState("");
   const [isCreating, setIsCreating] = useState(false);
   const [selectedCoupon, setSelectedCoupon] = useState<any>(null);
@@ -29,24 +32,21 @@ const CouponsPage: React.FC = () => {
   const fetchCoupons = useCouponStore((s) => s.fetchCoupons);
   const toggleCouponStatus = useCouponStore((s) => s.toggleCouponStatus);
 
-  const { user } = useUserStore();
+  const role = useUserStore((state) => state.user?.role);
   const { vendorStore, fetchVendorStore } = useVendorStore();
 
   useEffect(() => {
-    fetchVendorStore();
-  }, [fetchVendorStore]);
+    if (role === "store") fetchVendorStore();
+  }, [fetchVendorStore, role]);
 
-  // Fetch coupons when vendor store is loaded
   useEffect(() => {
-    if (user?.role === "store" && vendorStore?._id) {
-      fetchCoupons({ storeId: vendorStore._id });
+    if (!role) return;
+    if (role === "store") {
+      if (vendorStore?._id) fetchCoupons({ storeId: vendorStore._id });
     } else {
-      // Anyone who isn't a vendor asks for the unscoped list. This was
-      // `else if (role === "admin")`, so a super_admin fetched nothing at all
-      // and the page sat empty. The API gates this on coupons.view.
       fetchCoupons();
     }
-  }, [user?.role, vendorStore?._id, fetchCoupons]);
+  }, [role, vendorStore?._id, fetchCoupons]);
 
   const getStatusColor = (coupon: any) => {
     const now = new Date();
@@ -98,7 +98,7 @@ const CouponsPage: React.FC = () => {
   const handleToggleStatus = async (couponId: string) => {
     await toggleCouponStatus(couponId);
     // Refresh coupons
-    if (user?.role === "store" && vendorStore?._id) {
+    if (role === "store" && vendorStore?._id) {
       fetchCoupons({ storeId: vendorStore._id });
     } else {
       // Anyone who isn't a vendor asks for the unscoped list. This was
@@ -109,7 +109,7 @@ const CouponsPage: React.FC = () => {
   };
 
   const refreshCoupons = () => {
-    if (user?.role === "store" && vendorStore?._id) {
+    if (role === "store" && vendorStore?._id) {
       fetchCoupons({ storeId: vendorStore._id });
     } else {
       // Anyone who isn't a vendor asks for the unscoped list. This was
@@ -138,7 +138,7 @@ const CouponsPage: React.FC = () => {
           </h1>
           <p className="text-sm sm:text-base text-[#9E9E9E]">{t("coupon.createManage")}</p>
         </div>
-        <div className="flex items-center gap-4">
+        {can("coupons.create") && <div className="flex items-center gap-4">
           <button
             onClick={() => setIsCreating(true)}
             className="bg-[#FFD600] text-[#333333] px-4 py-2 rounded-lg hover:bg-[#e6c100] transition-colors flex items-center gap-2 font-medium w-full sm:w-auto justify-center"
@@ -146,7 +146,7 @@ const CouponsPage: React.FC = () => {
             <PlusIcon className="h-4 w-4" />
             {t("coupon.createButton")}
           </button>
-        </div>
+        </div>}
       </div>
 
       {isCreating && (
@@ -355,6 +355,7 @@ const CouponsPage: React.FC = () => {
                       >
                         <EyeIcon className="h-4 w-4" />
                       </button>
+                      {can("coupons.edit") && (
                       <button
                         onClick={() => handleEditCoupon(coupon)}
                         className="text-green-600 hover:text-green-900"
@@ -362,6 +363,8 @@ const CouponsPage: React.FC = () => {
                       >
                         <PencilIcon className="h-4 w-4" />
                       </button>
+                      )}
+                      {can("coupons.edit") && (
                       <button
                         onClick={() => handleToggleStatus(coupon._id)}
                         className={`${
@@ -377,6 +380,8 @@ const CouponsPage: React.FC = () => {
                       >
                         {coupon.isActive ? <PauseCircleIcon className="w-5 h-5" aria-hidden="true" /> : <PlayCircleIcon className="w-5 h-5" aria-hidden="true" />}
                       </button>
+                      )}
+                      {can("coupons.delete") && (
                       <button
                         onClick={() => handleDeleteCoupon(coupon)}
                         className="text-red-600 hover:text-red-900"
@@ -384,6 +389,7 @@ const CouponsPage: React.FC = () => {
                       >
                         <TrashIcon className="h-4 w-4" />
                       </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -399,7 +405,7 @@ const CouponsPage: React.FC = () => {
           <h3 className="mt-2 text-sm font-medium text-gray-900">
             {t("coupon.noCoupons")}
           </h3>
-          <p className="mt-1 text-sm text-gray-500">{t("coupon.getStarted")}</p>
+          {can("coupons.create") && <p className="mt-1 text-sm text-gray-500">{t("coupon.getStarted")}</p>}
         </div>
       )}
     </div>

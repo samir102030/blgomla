@@ -64,6 +64,9 @@ const PHRASES = [
   // Brands typed as two Arabic words. A customer asking for "كاميرا هيك فيجن"
   // was searching six thousand English rows for an Arabic word.
   ["هيك فيجن", "hikvision"],
+  ["هيكفيجن", "hikvision"],
+  ["هايك فيجن", "hikvision"],
+  ["هايكفيجن", "hikvision"],
   ["هيك لوك", "hilook"],
   ["ايزي فيز", "ezviz"],
   ["تي بي لينك", "tp-link"],

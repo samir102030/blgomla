@@ -16,7 +16,7 @@ import { useInstallationServiceStore } from "../stores/installationService.store
 import { useCollectionStore } from "../stores/collection.store";
 import { useCategoryStore } from "../stores/category.store";
 import { categoryHref } from "../lib/categoryLink";
-import { slideIcon } from "../components/manus/icons";
+import { slideIcon } from "../components/manus/slideIcons";
 import { cldImg } from "../lib/cldImage";
 
 /**

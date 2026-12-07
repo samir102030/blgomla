@@ -356,17 +356,17 @@ const LoginRegisterPage: React.FC = () => {
 
                   <form onSubmit={handleLoginSubmit} className="space-y-5">
                     <div>
-                      <label className="block text-sm font-medium text-[var(--text-muted)] mb-1.5">{t("login.email", "Email Address")}</label>
-                      <input type="email" placeholder={t("login.emailPlaceholder", "you@example.com")} value={loginData.email} onChange={(e) => setLoginData({ ...loginData, email: e.target.value })} className={inputClass} required />
+                      <label htmlFor="login-email" className="block text-sm font-medium text-[var(--text-muted)] mb-1.5">{t("login.email", "Email Address")}</label>
+                      <input id="login-email" type="email" placeholder={t("login.emailPlaceholder", "you@example.com")} value={loginData.email} onChange={(e) => setLoginData({ ...loginData, email: e.target.value })} className={inputClass} required />
                     </div>
                     <div>
                       <div className="flex items-center justify-between mb-1.5">
-                        <label className="block text-sm font-medium text-[var(--text-muted)]">{t("login.password", "Password")}</label>
-                        <Link to="/forgot-password" className="text-xs font-medium text-[var(--brand-primary)] hover:underline">{t("login.forgotPassword", "Forgot password?")}</Link>
+                        <label htmlFor="login-password" className="block text-sm font-medium text-[var(--text-muted)]">{t("login.password", "Password")}</label>
+                        <Link to="/forgot-password" className="text-xs font-medium text-[var(--action-text)] hover:underline">{t("login.forgotPassword", "Forgot password?")}</Link>
                       </div>
                       <div className="relative">
-                        <input type={showPassword ? "text" : "password"} placeholder="••••••••" value={loginData.password} onChange={(e) => setLoginData({ ...loginData, password: e.target.value })} className={inputClass + " pr-11"} required />
-                        <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-[var(--text-subtle)] hover:text-[var(--text-muted)] transition-colors">
+                        <input id="login-password" type={showPassword ? "text" : "password"} placeholder="••••••••" value={loginData.password} onChange={(e) => setLoginData({ ...loginData, password: e.target.value })} className={inputClass + " pr-11"} required />
+                        <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={t("Show password", { defaultValue: i18n.language === "ar" ? "إظهار كلمة المرور" : "Show password" })} aria-pressed={showPassword} className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-[var(--text-subtle)] hover:text-[var(--text-muted)] transition-colors">
                           {showPassword ? <EyeSlashIcon className="h-5 w-5" /> : <EyeIcon className="h-5 w-5" />}
                         </button>
                       </div>
@@ -436,7 +436,7 @@ const LoginRegisterPage: React.FC = () => {
                   <div className="mt-6 text-center">
                     <p className="text-sm text-[var(--text-muted)]">
                       {t("login.noAccount", "Don't have an account?")}{" "}
-                      <button onClick={() => switchTo("register")} className="font-semibold text-[var(--brand-primary)] hover:underline">{t("login.createOne", "Create one")}</button>
+                      <button onClick={() => switchTo("register")} className="font-semibold text-[var(--action-text)] hover:underline">{t("login.createOne", "Create one")}</button>
                     </p>
                   </div>
                 </div>
@@ -481,7 +481,7 @@ const LoginRegisterPage: React.FC = () => {
                         <label className="block text-sm font-medium text-[var(--text-muted)] mb-1.5">{t("login.password", "Password")}</label>
                         <div className="relative">
                           <input type={showRegPassword ? "text" : "password"} placeholder="••••••••" minLength={6} value={registerData.password} onChange={(e) => setRegisterData({ ...registerData, password: e.target.value })} className={inputClass + " pr-11"} required />
-                          <button type="button" onClick={() => setShowRegPassword(!showRegPassword)} className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-[var(--text-subtle)] hover:text-[var(--text-muted)] transition-colors">
+                          <button type="button" onClick={() => setShowRegPassword(!showRegPassword)} aria-label={t("Show password", { defaultValue: i18n.language === "ar" ? "إظهار كلمة المرور" : "Show password" })} aria-pressed={showRegPassword} className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-[var(--text-subtle)] hover:text-[var(--text-muted)] transition-colors">
                             {showRegPassword ? <EyeSlashIcon className="h-5 w-5" /> : <EyeIcon className="h-5 w-5" />}
                           </button>
                         </div>
@@ -530,7 +530,7 @@ const LoginRegisterPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setShowSignupMap((v) => !v)}
-                          className="shrink-0 text-xs font-semibold text-[var(--brand-primary)] hover:underline"
+                          className="shrink-0 text-xs font-semibold text-[var(--action-text)] hover:underline"
                         >
                           {showSignupMap ? t("account.hideMap", "Hide map") : t("login.openMap", "Open map")}
                         </button>
@@ -575,15 +575,15 @@ const LoginRegisterPage: React.FC = () => {
 
                   <div className="mt-5 text-center text-xs text-[var(--text-subtle)] leading-relaxed">
                     {t("login.termsNotice", "By creating an account, you agree to our")}{" "}
-                    <Link to="/terms" className="text-[var(--brand-primary)] hover:underline">{t("login.terms", "Terms & Conditions")}</Link>{" "}
+                    <Link to="/terms" className="text-[var(--action-text)] hover:underline">{t("login.terms", "Terms & Conditions")}</Link>{" "}
                     {t("login.and", "and")}{" "}
-                    <Link to="/privacy" className="text-[var(--brand-primary)] hover:underline">{t("login.privacy", "Privacy Policy")}</Link>
+                    <Link to="/privacy" className="text-[var(--action-text)] hover:underline">{t("login.privacy", "Privacy Policy")}</Link>
                   </div>
 
                   <div className="mt-6 text-center">
                     <p className="text-sm text-[var(--text-muted)]">
                       {t("login.hasAccount", "Already have an account?")}{" "}
-                      <button onClick={() => switchTo("login")} className="font-semibold text-[var(--brand-primary)] hover:underline">{t("login.signInLink", "Sign in")}</button>
+                      <button onClick={() => switchTo("login")} className="font-semibold text-[var(--action-text)] hover:underline">{t("login.signInLink", "Sign in")}</button>
                     </p>
                   </div>
                 </div>

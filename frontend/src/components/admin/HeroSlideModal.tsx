@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { XMarkIcon, PlusIcon, TrashIcon } from "@heroicons/react/24/outline";
 import toast from "react-hot-toast";
 import { useHeroSlideStore, type HeroSlide, type HeroSlideButton } from "../../stores/heroSlide.store";
-import { SLIDE_ICON_KEYS, slideIcon } from "../manus/icons";
+import { SLIDE_ICON_KEYS, slideIcon } from "../manus/slideIcons";
 import ImageField from "./ImageField";
 import LinkPicker from "./LinkPicker";
 
