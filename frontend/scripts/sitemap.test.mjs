@@ -12,11 +12,12 @@ test("sitemap uses the public origin, pages the catalogue and preserves the last
   const dir = await mkdtemp(join(tmpdir(), "belgmla-sitemap-"));
   const visited = [];
   let unavailable = false;
+  let invalidTree = false;
   const server = createServer((req, res) => {
     const url = new URL(req.url, "http://localhost");
     const page = Number(url.searchParams.get("page"));
     const item = (id, slug) => ({ _id: id, slug, isActive: true, approvalStatus: "approved" });
-    let body = { data: [] };
+    let body = invalidTree && url.pathname.endsWith("/categories/tree") ? { surprise: [] } : { data: [] };
     if (url.pathname.endsWith("/storefront")) {
       visited.push(page);
       if (unavailable && page === 2) {
@@ -34,11 +35,12 @@ test("sitemap uses the public origin, pages the catalogue and preserves the last
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  const run = async (site = "") => {
+  const run = async (site = "", extra = {}) => {
     const child = spawn(process.execPath, [fileURLToPath(new URL("./generate-sitemap.mjs", import.meta.url))], {
       env: {
         ...process.env, SITE_URL: site, SITEMAP_STRICT: "1", SITEMAP_OUT_DIR: dir,
         SITEMAP_API_URL: `http://127.0.0.1:${server.address().port}/api`,
+        ...extra,
       },
       stdio: "ignore",
     });
@@ -55,6 +57,15 @@ test("sitemap uses the public origin, pages the catalogue and preserves the last
     assert.equal(await run("https://example.invalid"), 1);
     assert.equal(await run("https://www.belgmla.com/other"), 1);
     assert.deepEqual(visited, [1, 2]);
+    assert.equal(await run("", {
+      VERCEL_ENV: "preview", BELGMLA_DEPLOYMENT_ENV: "staging",
+      BELGMLA_STAGING_API_ORIGIN: "https://blgomla-api.vercel.app",
+      SITEMAP_API_URL: "https://blgomla-api.vercel.app/api",
+    }), 1);
+    invalidTree = true;
+    assert.equal(await run(), 1);
+    assert.equal(await readFile(join(dir, "sitemap.xml"), "utf8"), xml);
+    invalidTree = false;
     unavailable = true;
     assert.equal(await run(), 1);
     assert.equal(await readFile(join(dir, "sitemap.xml"), "utf8"), xml);

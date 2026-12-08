@@ -45,6 +45,18 @@ const SITE_URL = configuredUrl.origin;
 */
 const RAW_API = (process.env.SITEMAP_API_URL || process.env.VITE_API_URL || "").replace(/\/$/, "");
 const API_URL = /^https?:\/\//.test(RAW_API) ? RAW_API : "https://blgomla-api.vercel.app/api";
+const staging = process.env.VERCEL_ENV === "preview" || process.env.BELGMLA_DEPLOYMENT_ENV === "staging";
+
+if (staging) {
+  const api = new URL(API_URL);
+  const allowed = process.env.BELGMLA_STAGING_API_ORIGIN;
+  const forbidden = ["www.belgmla.com", "belgmla.com", "blgomla-api.vercel.app", "blgomla.vercel.app"];
+  if (process.env.BELGMLA_DEPLOYMENT_ENV !== "staging" || api.protocol !== "https:" ||
+      api.origin !== allowed || forbidden.includes(api.hostname) || api.pathname !== "/api" ||
+      api.username || api.password || api.search || api.hash) {
+    throw new Error("[sitemap] staging requires an explicit isolated API");
+  }
+}
 
 const STATIC_ROUTES = [
   { path: "/", changefreq: "daily", priority: "1.0" },
@@ -83,19 +95,25 @@ const unwrap = (json) => {
   if (Array.isArray(json?.collections)) return json.collections;
   if (Array.isArray(json?.tree)) return json.tree;
   if (Array.isArray(json?.data?.data)) return json.data.data;
-  return [];
+  throw new Error("[sitemap] unexpected catalogue response");
 };
 
-const strict = process.env.VERCEL_ENV === "production" || process.env.SITEMAP_STRICT === "1";
+const strict = staging || process.env.VERCEL_ENV === "production" || process.env.SITEMAP_STRICT === "1";
 
 if (strict && (SITE_URL !== publicOrigin || configuredUrl.href !== `${publicOrigin}/`)) {
   throw new Error("[sitemap] strict builds require the canonical storefront origin");
 }
 
 const fetchJson = async (url) => {
-  const res = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15_000) });
+  const res = await fetch(url, {
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(15_000),
+    redirect: "error",
+  });
   if (!res.ok) throw new Error(`[sitemap] ${url}: HTTP ${res.status}`);
-  return res.json();
+  const payload = await res.json();
+  if (!payload || payload.success === false) throw new Error(`[sitemap] ${url}: unsuccessful catalogue response`);
+  return payload;
 };
 
 // The storefront caps each page at 100. Use the returned page count and
@@ -208,7 +226,7 @@ const main = async () => {
   // robots.txt is written here too, so its Sitemap line can never again name a
   // different host from the one the sitemap was built for. It used to be a
   // hand-maintained file and it drifted to the old shop's domain.
-  const robots = [
+  const robots = staging ? "User-agent: *\nDisallow: /\n" : [
     "User-agent: *",
     "Allow: /",
     ...PRIVATE_PATHS.map((path) => `Disallow: ${path}`),
