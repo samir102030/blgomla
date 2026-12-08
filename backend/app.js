@@ -80,6 +80,21 @@ const extraOrigins = (process.env.CLIENT_URL || "")
 // (blgomla-<hash>-<team>.vercel.app) without admitting strangers. Override
 // with VERCEL_PROJECT_PREFIX if the project is ever renamed.
 const vercelProjectPrefix = process.env.VERCEL_PROJECT_PREFIX || "blgomla";
+const isolatedDeployment = process.env.BELGMLA_DEPLOYMENT_ENV === "staging" || process.env.VERCEL_ENV === "preview";
+
+function stagingFrontendOrigin(value) {
+  try {
+    const url = new URL(value);
+    const productionHosts = ["belgmla.com", "www.belgmla.com", "inbox.belgmla.com", "blgomla.vercel.app", "blgomla-api.vercel.app"];
+    if (url.protocol === "https:" && value === url.origin && !productionHosts.includes(url.hostname)) {
+      return url.origin;
+    }
+  } catch {
+    // A missing or invalid value leaves browser access closed.
+  }
+}
+
+const stagingOrigin = isolatedDeployment ? stagingFrontendOrigin(process.env.BELGMLA_STAGING_FRONTEND_ORIGIN) : undefined;
 
 const allowedOrigins = [
   "http://localhost:5173",
@@ -95,6 +110,7 @@ const allowedOrigins = [
 ].filter(Boolean);
 
 const isOriginAllowed = (origin) => {
+  if (isolatedDeployment) return origin === stagingOrigin;
   return allowedOrigins.some((allowed) => {
     if (allowed.includes("*")) {
       // `[^.]*` keeps the wildcard inside a single DNS label, so
@@ -112,9 +128,9 @@ const isOriginAllowed = (origin) => {
 app.use(
   cors((req, callback) => {
     const origin = req.get("origin");
-    const fromInbox = origin === "https://inbox.belgmla.com";
+    const fromInbox = !isolatedDeployment && origin === "https://inbox.belgmla.com";
     if (origin && !isOriginAllowed(origin) && !(fromInbox && /^\/api\/social-inbox(?:\/|$)/.test(req.path))) {
-      return callback(new Error("Not allowed by CORS"));
+      return callback(Object.assign(new Error("Not allowed by CORS"), { status: 403 }));
     }
     return callback(null, {
       origin: true,

@@ -1,8 +1,9 @@
 {
-  "git": { "deploymentEnabled": { "codex/belgmla-rc2": false } },
+  "git": { "deploymentEnabled": { "codex/belgmla-rc2": false, "codex/belgmla-rc3": false } },
   "rewrites": [
     {
       "source": "/api/(.*)",
+      "has": [{ "type": "host", "value": "(www[.]belgmla[.]com|belgmla[.]com|blgomla[.]vercel[.]app)" }],
       "destination": "https://blgomla-api.vercel.app/api/$1"
     },
     {

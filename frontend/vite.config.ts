@@ -2,7 +2,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 
-if (process.env.VERCEL_ENV === "preview") {
+if (process.env.VERCEL_ENV === "preview" || process.env.BELGMLA_DEPLOYMENT_ENV === "staging") {
   const staged = process.env.VITE_API_URL;
   const expected = process.env.BELGMLA_STAGING_API_ORIGIN;
   const invalid = (value: string | undefined) => {
