@@ -5,6 +5,8 @@ import { existsSync } from "node:fs";
 import mongoose from "mongoose";
 import Stripe from "stripe";
 import { generateSync } from "otplib";
+import { mock } from "node:test";
+import { runRemainingContracts } from "./remainingContracts.mjs";
 
 const port = Number(process.argv[2]);
 assert(Number.isInteger(port) && port >= 1024 && port <= 65535);
@@ -23,11 +25,18 @@ Object.assign(process.env, {
   BELGMLA_STAGING_FRONTEND_ORIGIN: stagingOrigin,
   JWT_SECRET: randomUUID(), JWT_REFRESH_SECRET: randomUUID(),
   STRIPE_SECRET_KEY: "sk_test_synthetic_local",
+  ACCURATE_API_URL: "https://accurate.rc4.test/graphql", UPLOAD_MAX_MB: "0.02",
   STRIPE_WEBHOOK_SECRET: stripeSecret, PAYMOB_HMAC_SECRET: paymobSecret,
 });
 const fetchLocal = globalThis.fetch;
+const fixtureOutbound = new Map();
 globalThis.fetch = (input, init) => {
-  assert.equal(new URL(input instanceof Request ? input.url : input).hostname, "127.0.0.1", "Network is local only");
+  const url = new URL(input instanceof Request ? input.url : input);
+  if (url.hostname !== "127.0.0.1") {
+    const handler = fixtureOutbound.get(url.hostname);
+    assert(handler, "External network is unavailable in this test");
+    return handler(url, init);
+  }
   return fetchLocal(input, init);
 };
 
@@ -39,6 +48,7 @@ const { default: Category } = await import("../models/category.model.js");
 const { default: Order } = await import("../models/order.model.js");
 const { default: Coupon } = await import("../models/coupon.model.js");
 const { default: Notification } = await import("../models/notification.model.js");
+const { default: Role } = await import("../models/role.model.js");
 const { MongoRateLimitStore } = await import("../utils/rateLimitStore.js");
 const { default: XLSX } = await import("../utils/xlsxCompat.js");
 const { parseProductExcel } = await import("../utils/excelTemplate.js");
@@ -48,11 +58,11 @@ const origin = `http://127.0.0.1:${api.address().port}`;
 const rows = [];
 const sessions = {};
 
-async function request(method, path, { actor, data, raw, headers = {} } = {}) {
+async function request(method, path, { actor, data, raw, headers = {}, signal = AbortSignal.timeout(10_000) } = {}) {
   if (actor) headers = { Cookie: sessions[actor], ...headers };
   const body = raw ?? (data instanceof FormData || data === undefined ? data : JSON.stringify(data));
   if ((raw ?? data) !== undefined && !(data instanceof FormData)) headers = { "Content-Type": "application/json", ...headers };
-  const res = await fetch(origin + path, { method, headers, body, signal: AbortSignal.timeout(10_000) });
+  const res = await fetch(origin + path, { method, headers, body, signal });
   const bytes = Buffer.from(await res.arrayBuffer());
   const value = res.headers.get("content-type")?.includes("application/json") ? JSON.parse(bytes.toString()) : null;
   return { res, bytes, value };
@@ -100,8 +110,9 @@ try {
 
   const password = `Test-${randomUUID()}-1!`;
   const actors = {};
+  await Role.create({ key: "fixture_staff", name: "Restricted fixture staff", permissions: ["dashboard.view", "analytics.view"] });
   for (const [actor, role] of [["owner", "customer"], ["other", "customer"], ["admin", "super_admin"],
-    ["vendor", "store"], ["vendorB", "store"]]) {
+    ["vendor", "store"], ["vendorB", "store"], ["restricted", "fixture_staff"]]) {
     actors[actor] = await User.create({
       name: `RC3 ${actor}`, email: `${actor}@example.test`, password, active: true, isVerified: true, role,
     });
@@ -151,6 +162,9 @@ try {
   await route("wrong password leaves account unchanged", "PUT", "/api/users/changePassword", 400, {
     actor: "owner", data: { currentPassword: "Incorrect", newPassword: "Valid-test-password-1!" },
   }, rejected);
+  await route("restricted staff reads authorized analytics", "GET", "/api/analytics/inventory-alerts", 200, { actor: "restricted" }, valid);
+  await route("restricted staff cannot request payment analytics", "GET", "/api/analytics/payments", 403, { actor: "restricted" });
+  await route("restricted staff cannot reset store data", "GET", "/api/data-reset/sections", 403, { actor: "restricted" });
   await route("2FA setup returns a local QR without enabling it", "POST", "/api/users/2fa/setup", 200, { actor: "owner" }, async ({ value }) => {
     assert.match(value.qrCodeDataUrl, /^data:image\/png/);
     assert.equal((await User.findById(actors.owner._id)).twoFactorEnabled, false);
@@ -479,6 +493,82 @@ try {
       `/api/orders/${reserved._id}/cancel`, 200, { actor: "admin", data: { reason: "Fixture" } },
       async () => assert.equal((await Product.findById(pid)).stock, 1));
   }
+  await Product.updateOne({ _id: pid }, { $set: { stock: 10 } });
+  const checkoutKey = randomUUID();
+  const retryOptions = { actor: "owner", data: checkoutData, headers: { "Idempotency-Key": checkoutKey } };
+  const orderFilter = { user: actors.owner._id, shippingAddress: addressId };
+  const previousOrders = await Order.countDocuments(orderFilter);
+  const concurrent = await Promise.all(Array.from({ length: 6 }, () => request("POST", "/api/orders", retryOptions)));
+  assert.equal(concurrent.filter(({ res }) => res.status === 201).length, 1);
+  assert(concurrent.every(({ res }) => [200, 201].includes(res.status)), JSON.stringify(concurrent.map(x => x.res.status)));
+  const [idempotentOrder] = new Set(concurrent.map(({ value }) => value.order._id));
+  assert(concurrent.every(({ value }) => value.order._id === idempotentOrder));
+  assert.equal(await Order.countDocuments(orderFilter), previousOrders + 1);
+  assert.equal((await Product.findById(pid)).stock, 9);
+  assert.equal(await Notification.countDocuments({ user: actors.owner._id, link: `/account?tab=orders&order=${idempotentOrder}` }), 1);
+  rows.push({ label: "same checkout key with enough stock commits once across six requests", method: "POST", path: "/api/orders", result: "PASS" });
+  await route("checkout retry after lost confirmation returns same unpaid order", "POST", "/api/orders", 200, retryOptions,
+    ({ value }) => {
+      assert.equal(value.order._id, idempotentOrder);
+      assert.equal(value.replayed, true);
+      assert.equal(value.order.isPaid, false);
+      assert.equal(value.order.paymentMethod, "cod");
+    });
+  await route("checkout key rejects changed quantity", "POST", "/api/orders", 409,
+    { ...retryOptions, data: { ...checkoutData, orderItems: [{ product: pid, quantity: 2 }] } },
+    ({ value }) => assert.equal(value.code, "CHECKOUT_KEY_CONFLICT"));
+  await route("checkout key rejects changed payment method", "POST", "/api/orders", 409,
+    { ...retryOptions, data: { ...checkoutData, paymentMethod: "stripe" } },
+    ({ value }) => assert.equal(value.code, "CHECKOUT_KEY_CONFLICT"));
+  const otherAddress = await request("POST", "/api/addresses", { actor: "other", data: {
+    name: "Other fixture", address: "Synthetic Street 2", city: "Cairo", state: "Cairo", type: "Shipping",
+  } });
+  assert.equal(otherAddress.res.status, 201);
+  await route("checkout key is scoped per customer", "POST", "/api/orders", 201,
+    { ...retryOptions, actor: "other", data: { ...checkoutData, shippingAddress: otherAddress.value.address._id } },
+    ({ value }) => assert.notEqual(value.order._id, idempotentOrder));
+  await route("checkout rejects a malformed idempotency key", "POST", "/api/orders", 400,
+    { ...retryOptions, headers: { "Idempotency-Key": "short" } });
+  assert.equal((await Product.findById(pid)).stock, 8);
+  const transport = new AbortController();
+  const delayedKey = randomUUID();
+  let afterCommit;
+  let letResponseFinish;
+  const reached = new Promise(resolve => { afterCommit = resolve; });
+  const hold = new Promise(resolve => { letResponseFinish = resolve; });
+  const originalNotify = Notification.create.bind(Notification);
+  const delayedNotify = mock.method(Notification, "create", async (row, ...args) => {
+    if (row?.title === "Order Placed" && String(row.user) === actors.owner.id) {
+      afterCommit();
+      await hold;
+    }
+    return originalNotify(row, ...args);
+  });
+  try {
+    const attemptOptions = { actor: "owner", data: { ...checkoutData, paymentMethod: "stripe" },
+      headers: { "Idempotency-Key": delayedKey } };
+    const first = request("POST", "/api/orders", { ...attemptOptions, signal: transport.signal });
+    const aborted = assert.rejects(first, { name: "AbortError" });
+    await Promise.race([reached, new Promise((_, reject) => {
+      const timeout = setTimeout(() => reject(new Error("Checkout never committed")), 5000);
+      timeout.unref();
+    })]);
+    transport.abort();
+    await aborted;
+    await route("timed-out online checkout replays without creating a payment session", "POST", "/api/orders", 200,
+      attemptOptions, ({ value }) => {
+        assert.equal(value.replayed, true);
+        assert.equal(value.order.paymentMethod, "stripe");
+        assert.equal(value.order.isPaid, false);
+        assert(!value.order.paymentResult?.id);
+      });
+    assert.equal(await Order.countDocuments({ user: actors.owner._id, paymentMethod: "stripe", shippingAddress: addressId }), 1);
+    assert.equal((await Product.findById(pid)).stock, 7);
+  } finally {
+    letResponseFinish();
+    delayedNotify.mock.restore();
+  }
+  await runRemainingContracts({ request, check, route, actors, store, product, addressId, orderFields, auth: sessions, fixtureOutbound });
   await route("logout clears access and refresh cookies", "POST", "/api/users/logout", 200, { actor: "owner" },
     ({ res }) => assert.equal(res.headers.getSetCookie().filter(value => /^(accessToken|refreshToken)=;/.test(value)).length, 2));
 } catch (error) {
