@@ -1534,8 +1534,10 @@ export const answer = async ({
     }
   }
 
+  const socialModelsEnabled = process.env.SUPPORT_SOCIAL_MODEL_ENABLED === "1";
   const useOpenAI = ["whatsapp", "messenger", "instagram"].includes(channel) && whatsappUsesOpenAI();
   const providerName = channel === "website" && modelOnly ? websiteModelProvider()
+    : !socialModelsEnabled ? null
     : useOpenAI ? "openai" : hasClaude() ? "anthropic" : !modelOnly && hasGemini() ? "gemini" : null;
   const engine = providerName ? providers[providerName].answer : null;
   const theirs = providerName === "gemini" && intent === "order";

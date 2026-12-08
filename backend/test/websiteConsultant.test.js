@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { makeWebsiteConsultant } from "../utils/websiteConsultant.js";
+import { answer } from "../utils/supportBrain.js";
 
 function invoke(handler, body) {
   const res = { code: 200, set() {}, status(code) { this.code = code; return this; },
@@ -48,4 +49,21 @@ test("website provider request omits account tools and filters private history",
 test("a failed model call leaves the website route unavailable", async () => {
   const handler = makeWebsiteConsultant({ available: () => true, answer: async () => ({ source: "rules", text: "Fallback" }) });
   assert.equal((await invoke(handler, { message: "How do I configure a camera?" })).code, 503);
+});
+
+test("social model availability stays disabled by default even with configured credentials", async t => {
+  const previous = process.env.ANTHROPIC_API_KEY;
+  const flag = process.env.SUPPORT_SOCIAL_MODEL_ENABLED;
+  process.env.ANTHROPIC_API_KEY = "mocked-provider-credential";
+  delete process.env.SUPPORT_SOCIAL_MODEL_ENABLED;
+  t.after(() => {
+    if (previous === undefined) delete process.env.ANTHROPIC_API_KEY;
+    else process.env.ANTHROPIC_API_KEY = previous;
+    if (flag === undefined) delete process.env.SUPPORT_SOCIAL_MODEL_ENABLED;
+    else process.env.SUPPORT_SOCIAL_MODEL_ENABLED = flag;
+  });
+  const outbound = t.mock.method(globalThis, "fetch", async () => Response.json({}));
+  const result = await answer({ text: "Can an NVR work without PoE?", channel: "whatsapp", modelOnly: true });
+  assert.equal(result, null);
+  assert.equal(outbound.mock.callCount(), 0);
 });
