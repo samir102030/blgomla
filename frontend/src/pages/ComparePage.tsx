@@ -12,6 +12,10 @@ import { cldImg } from "../lib/cldImage";
 import { useTranslation } from "react-i18next";
 import type { Product } from "../types/product.type";
 
+type EvidenceProduct = { id: string; facts: Record<string, { value: string | number | boolean | string[]; unit?: string; source: string }> };
+type Compatibility = { status: "verified" | "incompatible" | "insufficientEvidence"; checks: { field: string; targetField: string; status: string }[] };
+const relationships = ["nvr-camera", "dvr-camera", "poe-camera", "nvr-hdd", "router-access-point", "switch-sfp",
+  "motherboard-cpu", "motherboard-ram", "laptop-ram", "access-lock", "intercom-station", "power-device", "component-replacement"];
 const ComparePage: React.FC = () => {
   const { t } = useTranslation();
   const ids = useCompareStore((s) => s.ids);
@@ -19,6 +23,20 @@ const ComparePage: React.FC = () => {
   const clear = useCompareStore((s) => s.clear);
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
+  const [verified, setVerified] = useState<EvidenceProduct[]>([]);
+  const [relation, setRelation] = useState("");
+  const [compatibility, setCompatibility] = useState<Compatibility>();
+  useEffect(() => {
+    const request = new AbortController();
+    setVerified([]);
+    setCompatibility(undefined);
+    if (ids.length >= 2) {
+      axiosInstance.post("/products/compare-evidence", { ids, ...(relation ? { relation } : {}) }, { signal: request.signal })
+        .then(({ data }) => { if (!request.signal.aborted) { setVerified(data.data); setCompatibility(data.compatibility); } })
+        .catch(() => {});
+    }
+    return () => request.abort();
+  }, [ids, relation]);
 
   useEffect(() => {
     let cancelled = false;
@@ -78,6 +96,16 @@ const ComparePage: React.FC = () => {
           <span className="text-red-600">{t("Out of Stock")}</span>
         ),
     },
+    ...Array.from(new Set(verified.flatMap(product => Object.keys(product.facts)))).map(field => ({
+      label: `${t("searchKnowledge.fields." + field, { defaultValue: field })} · ${t("comparisonEvidence.verified")}`,
+      render: (product: Product) => {
+        const fact = verified.find(row => row.id === product._id)?.facts[field];
+        if (!fact) return "—";
+        return <a href={fact.source} className="underline" target="_blank" rel="noreferrer">
+          {String(fact.value)}{fact.unit ? " " + fact.unit : ""}
+        </a>;
+      },
+    })),
     ...attributeNames.map((name) => ({
       label: name,
       render: (p: Product) => <>{attrValue(p, name)}</>,
@@ -113,6 +141,26 @@ const ComparePage: React.FC = () => {
         }
       />
       <main className="shell py-8 sm:py-12">
+        {products.length === 2 && (
+          <section className="mb-4 rounded-lg border border-[var(--border)] p-3">
+            <label className="text-sm">{t("comparisonEvidence.pick")}{" "}
+              <select className="rounded border p-1" value={relation} onChange={event => setRelation(event.target.value)}>
+                <option value="">{t("comparisonEvidence.none")}</option>
+                {relationships.map(value => <option key={value} value={value}>{t("comparisonEvidence." + value)}</option>)}
+              </select>
+            </label>
+            {compatibility && (
+              <div className="mt-2 text-sm" aria-live="polite">
+                <p className="font-semibold">{t("comparisonEvidence." + compatibility.status)}</p>
+                <ul className="mt-1 list-inside list-disc">
+                  {compatibility.checks.map(check => <li key={check.field}>
+                    {t("searchKnowledge.fields." + check.field, { defaultValue: check.field })} · {t("comparisonEvidence." + check.status)}
+                  </li>)}
+                </ul>
+              </div>
+            )}
+          </section>
+        )}
         {loading ? (
           <p className="text-[var(--text-muted)]">{t("Loading…")}</p>
         ) : products.length === 0 ? (

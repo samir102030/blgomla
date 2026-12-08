@@ -31,6 +31,8 @@ interface KnowledgeRow {
 interface KnowledgeResult {
   potential: KnowledgeRow[];
   alternatives: KnowledgeRow[];
+  totals?: { verified: number; potential: number; alternatives: number };
+  displayed?: { verified: number; potential: number; alternatives: number };
   filters?: { field: string; values: { value: string | number | boolean; count: number }[] }[];
 }
 
@@ -112,6 +114,7 @@ const fromQuery = (params: URLSearchParams) => ({
 const ProductsContent: React.FC = () => {
   const { t, i18n } = useTranslation();
   const [knowledge, setKnowledge] = useState<KnowledgeResult>();
+  const [spellingMatch, setSpellingMatch] = useState(false);
   const [clarification, setClarification] = useState<string>();
   const [attempt, setAttempt] = useState<ReturnType<typeof recordSearch>>();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -245,6 +248,7 @@ const ProductsContent: React.FC = () => {
         setRows(products);
         setClarification(data.searchDetails?.clarification);
         setKnowledge(data.searchDetails?.knowledge);
+        setSpellingMatch(data.searchDetails?.matchType === "spelling");
         setAttempt(typeof params.search === "string"
           ? recordSearch(params.search, data.total ?? 0, performance.now() - startedAt,
             products.map((product: { _id: string }) => product._id))
@@ -475,6 +479,18 @@ const ProductsContent: React.FC = () => {
               </div>
             </div>
 
+            {!loading && spellingMatch && totalProducts > 0 && (
+              <p className="mb-3 text-sm text-[var(--text-muted)]">{t("searchKnowledge.spelling")}</p>
+            )}
+            {knowledge?.totals && knowledge.displayed && !loading && (
+              <p className="mb-3 rounded-lg bg-[var(--surface-2)] p-2 text-sm text-[var(--text-muted)]" aria-live="polite">
+                {t("searchKnowledge.counts", {
+                  verified: knowledge.displayed.verified, totalVerified: knowledge.totals.verified,
+                  potential: knowledge.displayed.potential, totalPotential: knowledge.totals.potential,
+                  alternatives: knowledge.totals.alternatives,
+                })}
+              </p>
+            )}
             {knowledge && totalProducts > 0 && !loading && (
               <h2 className="mb-3 mt-5 text-lg font-semibold">{t("searchKnowledge.verified")}</h2>
             )}

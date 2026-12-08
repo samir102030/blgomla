@@ -165,8 +165,11 @@ export function understandCatalogueQuery(raw, { leadingProduct = false } = {}) {
   const negativeOrAlternative = /\b(?:without|except|not|non-poe|or)\b|(?:^| )(?:بدون|من غير|مش|او)(?: |$)/i.test(hard);
   const tech = (text) => {
     const specs = {};
+    const numericText = process.env.CATALOGUE_SEARCH_V4 === "true"
+      ? text.replace(/\b[a-z]{2,12}-[a-z0-9][a-z0-9./-]*\d[a-z0-9./-]*\b/gi, " ")
+      : text;
     for (const [field, expression] of values) {
-      const match = text.match(expression);
+      const match = numericText.match(expression);
       if (!match) continue;
       specs[field] = field === "ssdGB" ? Number(match[1] ?? match[3]) * ((match[2] ?? match[4]).toLowerCase() === "tb" ? 1000 : 1)
         : Number(match.slice(1).find(Boolean));

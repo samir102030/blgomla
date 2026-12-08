@@ -12,6 +12,7 @@ const eventSchema = new mongoose.Schema(
         "search",
         "search_click",
         "search_no_results",
+        "search_missing_evidence",
         "checkout_start",
       ],
       required: true,

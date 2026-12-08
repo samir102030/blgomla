@@ -19,7 +19,7 @@ export const logEventSafe = (data) => {
   const sanitized = { ...data };
   if (typeof sanitized.query === "string") {
     const query = sanitized.query.trim().slice(0, 200);
-    const containsContact = /[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:[+٠-٩0-9][\s().-]*){8,}/iu.test(query);
+    const containsContact = /[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:[+٠-٩۰-۹0-9][\s().-]*){8,}|(?:bearer\s+[\w.-]+|(?:password|passwd|api[_ -]?key|token|كلمه المرور)\s*[:=]\s*\S+)/iu.test(query.normalize("NFKC"));
     sanitized.query = containsContact ? undefined : query;
   }
   Event.create(sanitized).catch(() => {});
@@ -82,7 +82,7 @@ export const getInsights = controllerWrapper("getInsights", async (req, res) => 
     { $project: { _id: 0, query: "$_id", count: 1 } },
   ];
 
-  const [noResults, topSearches, topViewedRaw, addToCart, searchFunnel, searchClicks] = await Promise.all([
+  const [noResults, topSearches, topViewedRaw, addToCart, searchFunnel, searchClicks, volume, refinements, missingEvidence] = await Promise.all([
     Event.aggregate(groupByQuery("search_no_results")),
     Event.aggregate(groupByQuery("search")),
     Event.aggregate([
@@ -126,17 +126,40 @@ export const getInsights = controllerWrapper("getInsights", async (req, res) => 
       { $match: { type: "search_click", createdAt: { $gte: since }, product: { $type: "objectId" } } },
       { $group: { _id: "$product", count: { $sum: 1 } } },
       { $sort: { count: -1 } }, { $limit: 20 },
-      { $project: { _id: 0, productId: "$_id", count: 1 } },
+      { $lookup: { from: "products", localField: "_id", foreignField: "_id",
+        pipeline: [{ $project: { name: 1, category: 1, brand: 1 } }], as: "product" } },
+      { $project: { _id: 0, productId: "$_id", name: { $first: "$product.name" },
+        brand: { $first: "$product.brand" }, category: { $first: "$product.category" }, count: 1 } },
     ]),
+    Event.aggregate([
+      { $match: { type: "search", createdAt: { $gte: since } } },
+      { $facet: {
+        searches: [{ $count: "total" }],
+        unique: [{ $match: { query: { $type: "string", $ne: "" } } }, { $group: { _id: { $toLower: "$query" } } }, { $count: "total" }],
+      } },
+    ]),
+    Event.aggregate([
+      { $match: { type: "search", createdAt: { $gte: since }, sessionId: { $type: "string" }, query: { $type: "string", $ne: "" } } },
+      { $group: { _id: "$sessionId", queries: { $addToSet: { $toLower: "$query" } } } },
+      { $match: { "queries.1": { $exists: true } } },
+      { $count: "sessionsWithDistinctQueries" },
+    ]),
+    Event.aggregate(groupByQuery("search_missing_evidence")),
   ]);
 
   res.status(200).json({
     success: true,
     days,
+    environment: process.env.BELGMLA_DEPLOYMENT_ENV === "staging" ? "staging" : "production",
     insights: {
+      searches: volume[0]?.searches[0]?.total ?? 0,
+      uniqueSearchQueries: volume[0]?.unique[0]?.total ?? 0,
+      sessionsWithDistinctQueries: refinements[0]?.sessionsWithDistinctQueries ?? 0,
+      attributedOrders: null,
       searchFunnel: searchFunnel[0] || null,
       searchClicks,
       noResultSearches: noResults,
+      missingEvidenceSearches: missingEvidence,
       topSearches,
       topViewed: topViewedRaw,
       addToCartCount: addToCart?.[0]?.total || 0,

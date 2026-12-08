@@ -3,6 +3,7 @@ import { Routes, Route, Navigate } from "react-router-dom";
 import AdminLayout from "../components/admin/AdminLayout";
 import AdminDashboard from "../pages/admin/AdminDashboard";
 import OrdersPage from "../pages/admin/OrdersPage";
+import SearchIntelligencePage from "../pages/admin/SearchIntelligencePage";
 import ProductsPage from "../pages/admin/ProductsPage";
 import UsersPage from "../pages/admin/UsersPage";
 import CategoriesPage from "../pages/admin/CategoriesPage";
@@ -88,6 +89,7 @@ const AdminRoutes: React.FC = () => {
         {/* E-commerce */}
         <Route path="/category" element={<CategoriesPage />} />
         <Route path="/brands" element={<BrandsPage />} />
+        <Route path="/search-intelligence" element={<RequirePermission perm="analytics.view"><SearchIntelligencePage /></RequirePermission>} />
         <Route
           path="/storefront-visibility"
           element={

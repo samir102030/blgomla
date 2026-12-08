@@ -1,3 +1,4 @@
+import { compareCatalogueEvidence } from "../controllers/catalogueCompare.controller.js";
 import { getCatalogueAliases, putCatalogueAlias } from "../controllers/catalogueAlias.controller.js";
 import express from "express";
 import {
@@ -116,6 +117,7 @@ router.get(
 );
 router.get("/search-aliases", protectRoute, adminRoute, requirePermission("products.edit"), getCatalogueAliases);
 router.put("/search-aliases", protectRoute, adminRoute, requirePermission("products.edit"), putCatalogueAlias);
+router.post("/compare-evidence", compareCatalogueEvidence);
 router.get("/storefront", publicListCache, translateResponse, getStorefrontProducts);
 router.get("/search-suggestions", publicListCache, translateResponse, getSearchSuggestions);
 // Which brands the ticked categories actually hold. Cached like the other

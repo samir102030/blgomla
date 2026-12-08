@@ -1,5 +1,7 @@
 import { catalogueAliasPlan } from "./catalogueAlias.controller.js";
-import { knowledgeEnabled } from "../utils/catalogueKnowledge.js";
+import { knowledgeEnabled, KNOWLEDGE_COLLECTION } from "../utils/catalogueKnowledge.js";
+import { catalogueComponentQuery, catalogueDiscovery } from "../utils/catalogueDiscovery.js";
+import { findCatalogueTitles } from "../utils/catalogueTitleIndex.js";
 import { classifyCatalogueCandidates, parseTechnicalFilter, partialIdentityIds, rankBilingualTitle, understandCatalogueV3, v3SearchPlan } from "../utils/catalogueV3.js";
 import { advancedSearchEnabled, exactCatalogueIds, exactIdentifier } from "../utils/catalogueIdentity.js";
 import { understoodSearchPlan, understandCatalogueQuery } from "../utils/catalogueUnderstanding.js";
@@ -98,8 +100,34 @@ const advancedPublicPlan = async (raw, deleted, { autocomplete = false, timing }
     return ids.length ? { clauses: [{ _id: { $in: ids } }], rank: null } : null;
   }
   const v3 = knowledgeEnabled();
-  const understood = v3 ? understandCatalogueV3(raw) : understandCatalogueQuery(raw);
+  const v4 = process.env.CATALOGUE_SEARCH_V4 === "true";
+  if (v4) {
+    const titles = await findCatalogueTitles(Product, KNOWLEDGE_COLLECTION, raw, publicSearchScope(deleted));
+    if (titles.length) return { clauses: [{ _id: { $in: titles } }], rank: null, exact: "title" };
+  }
+  const technicalModel = v4 && /\d\s*(?:poe|ports?|mp|gb|watts?|ميجا|وات|منافذ)/iu.test(raw)
+    ? String(raw).match(/\b[a-z]{2,12}-[a-z0-9][a-z0-9./-]*\d[a-z0-9./-]*\b/i)?.[0]
+    : undefined;
+  const understood = v3 ? understandCatalogueV3(technicalModel ? `عايز ${raw}` : raw) : understandCatalogueQuery(raw);
   if (understood?.responseOnly) return v3SearchPlan(understood);
+  if (v4) {
+    const [categories] = await loadSearchVocabulary();
+    if (!understood?.compatibility && !Object.keys(understood?.specs ?? {}).length) {
+      const discovery = catalogueDiscovery(raw, categories) ?? catalogueComponentQuery(raw, categories);
+      if (discovery) return discovery;
+    }
+    if (!understood) {
+      const explicit = /(?:^|\s)(?:model|موديل)\s+([a-z0-9][a-z0-9./-]{1,70})(?=\s|$)/i.exec(String(raw));
+      if (explicit || /compatible with|يتوافق مع/i.test(raw)) {
+        return {
+          clauses: [{ _id: { $in: [] } }], rank: null, understood: { intent: explicit ? "specifications" : "compatibility" },
+          clarification: explicit ? "verifiedSpecs" : "targetModel",
+        };
+      }
+      const corrected = await findCatalogueTitles(Product, KNOWLEDGE_COLLECTION, raw, publicSearchScope(deleted), { fuzzy: true });
+      if (corrected.length === 1) return { clauses: [{ _id: corrected[0] }], rank: null, exact: "spelling" };
+    }
+  }
   if (!understood) return v3 ? catalogueAliasPlan(raw) : null;
   if (!understood.compatibility) {
     const text = String(raw).trim();
@@ -123,7 +151,15 @@ const advancedPublicPlan = async (raw, deleted, { autocomplete = false, timing }
     }
   }
   const vocabulary = await loadSearchVocabulary();
-  return v3 ? v3SearchPlan(understood, ...vocabulary) : understoodSearchPlan(understood, ...vocabulary);
+  const plan = v3 ? v3SearchPlan(understood, ...vocabulary) : understoodSearchPlan(understood, ...vocabulary);
+  if (technicalModel && plan.knowledge && !understood.compatibility) {
+    const identifier = exactIdentifier(`model ${technicalModel}`);
+    const scope = publicSearchScope(deleted);
+    const exact = identifier ? await exactCatalogueIds(Product, identifier, scope) : [];
+    const reviewed = await partialIdentityIds(Product, technicalModel, scope, { exact: true });
+    plan.clauses.push({ _id: { $in: [...exact, ...reviewed] } });
+  }
+  return plan;
 };
 
 const normalizeBulkPricing = (bulkPricing = []) => {
@@ -798,6 +834,13 @@ export const getStorefrontProducts = controllerWrapper(
       minPrice, maxPrice, rating, sortBy, inStock, onSale, featured, technical,
     } = req.query;
     parseDone();
+    const inputs = [search, category, brand, minPrice, maxPrice, rating, sortBy, inStock, onSale, featured, technical];
+    const invalidNumbers = [minPrice, maxPrice, rating].some(value =>
+      value !== undefined && (!/^\d{1,9}(?:\.\d{1,4})?$/.test(value) || !Number.isFinite(Number(value))));
+    if (inputs.some(value => value !== undefined && (typeof value !== "string" || value.length > 320))
+        || invalidNumbers || [category, brand].some(value => value && !value.split(",").every(id => /^[a-f0-9]{24}$/i.test(id.trim())))) {
+      return res.status(400).json({ success: false, message: "Invalid search filters" });
+    }
 
     const query = {
       isActive: true,
@@ -849,7 +892,10 @@ export const getStorefrontProducts = controllerWrapper(
     if (minPrice || maxPrice || searchPlan?.maxPrice !== undefined || searchPlan?.minPrice !== undefined) {
       query.price = {};
       if (minPrice) query.price.$gte = Number(minPrice);
-      if (maxPrice) query.price.$lte = Number(maxPrice);
+      if (maxPrice) {
+        query.price.$lte = Number(maxPrice);
+        query.price.$gt = 0;
+      }
       if (searchPlan?.minPrice !== undefined) {
         query.price.$gte = Math.max(query.price.$gte ?? 0, searchPlan.minPrice);
       }
@@ -912,6 +958,8 @@ export const getStorefrontProducts = controllerWrapper(
       knowledge = {
         counts: classified.counts, potential: classified.potential, alternatives: classified.alternatives,
         required: Object.keys(searchPlan.knowledge.requirements), filters: classified.filters,
+        totals: { verified: classified.ids.length, potential: classified.counts.potential, alternatives: classified.counts.alternative },
+        displayed: { potential: classified.potential.length, alternatives: classified.alternatives.length },
       };
       knowledgeDone();
     }
@@ -926,6 +974,12 @@ export const getStorefrontProducts = controllerWrapper(
       summary,
     ]);
 
+    if (knowledge) {
+      knowledge.displayed.verified = result.data.length;
+      if (search && !result.total && knowledge.counts.noEvidence) {
+        logEventSafe({ type: "search_missing_evidence", query: search });
+      }
+    }
     if (search && result.total === 0) {
       logEventSafe({ type: "search_no_results", query: String(search) });
     }
@@ -934,6 +988,7 @@ export const getStorefrontProducts = controllerWrapper(
       : null;
     const searchDetails = searchPlan?.understood || searchPlan?.exact ? {
       mode: searchPlan.exact ? "identity" : searchPlan.understood.intent,
+      ...(searchPlan.exact ? { matchType: searchPlan.exact } : {}),
       interpretation: searchPlan.understood,
       clarification,
       ...(knowledge ? { knowledge } : {}),

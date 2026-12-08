@@ -1,3 +1,4 @@
+import { commercialRank } from "./catalogueDiscovery.js";
 import { catalogueRank, catalogueSearch } from "./catalogueSearch.js";
 import { foldShoppingQuery, understandCatalogueQuery, understoodSearchPlan } from "./catalogueUnderstanding.js";
 import { identityKey, modelKeys } from "./catalogueIdentity.js";
@@ -49,6 +50,15 @@ export function understandCatalogueV3(raw) {
     delete plan.specs.ports;
     plan.specs.poePorts = Number(poe[1]);
   }
+  if (process.env.CATALOGUE_SEARCH_V4 === "true") {
+    if (plan.category === "camera" && /تعمل بالليل|تصور بالليل|night vision|رويه ليليه/iu.test(mandatory)) plan.specs.nightVision = true;
+    if (plan.category === "camera" && /صوت وصوره|تسجل صوت|تسجيل صوت|records? audio/iu.test(mandatory)) plan.specs.microphone = true;
+    if (plan.category === "recorder" && plan.compatibility?.cameraCount) plan.specs.channels = { $gte: plan.compatibility.cameraCount };
+    if (plan.category === "switch" && !plan.specs.poeWatts) {
+      const budget = mandatory.match(/(?:ميزانيه (?:طاقه|قدره)|poe budget)\s*(\d+(?:\.\d+)?)\s*(?:وات|w)/iu);
+      if (budget) plan.specs.poeWatts = { $gte: Number(budget[1]) };
+    }
+  }
   if (plan.compatibility?.cameraCount && plan.category === "switch") {
     plan.specs.poePorts = { $gte: plan.compatibility.cameraCount };
     const watts = query.match(/(\d+(?:\.\d+)?)\s*(?:وات|w)\s*(?:لكل كاميرا|per camera)/i);
@@ -79,6 +89,7 @@ export function v3SearchPlan(parsed, categories, brands) {
     plan.knowledge = { requirements: parsed.specs, compatibility: parsed.compatibility };
   }
   plan.maxPriceExclusive = parsed.maxPriceExclusive;
+  const baseRank = plan.rank;
   plan.rank = {
     $add: [
       ...(plan.rank ? [plan.rank] : []),
@@ -86,6 +97,7 @@ export function v3SearchPlan(parsed, categories, brands) {
       { $cond: [{ $gt: [{ $ifNull: ["$price", 0] }, 0] }, 1, 0] },
     ],
   };
+  if (process.env.CATALOGUE_SEARCH_V4 === "true") plan.rank = commercialRank(baseRank);
   return plan;
 }
 
@@ -118,13 +130,16 @@ export function rankBilingualTitle(raw, previous) {
 export async function classifyCatalogueCandidates(Product, filter, context) {
   const result = { counts: { verified: 0, potential: 0, alternative: 0, incompatible: 0, noEvidence: 0 }, ids: [], potential: [], alternatives: [] };
   const verifiedFacts = [];
+  const fields = new Set([...Object.keys(context.requirements), ...technicalFacetFields,
+    "compatibleWith", "poePorts", "poeWatts", "perPortWatts", "poeStandard", "uplinkGbps"]);
+  const knowledgeProjection = Object.fromEntries([...fields].map(field => ["claims." + field, 1]));
   // Keep the catalogue predicates ahead of the indexed per-product lookup.
   const cursor = Product.aggregate([
     { $match: filter },
     { $project: { sku: 1, name: 1, nameAr: 1, brand: 1, category: 1, price: 1, stock: 1, searchEvidence: 1 } },
     { $lookup: {
       from: KNOWLEDGE_COLLECTION, localField: "_id", foreignField: "_id",
-      pipeline: [{ $project: { binding: 1, claims: 1 } }], as: "catalogueKnowledge",
+      pipeline: [{ $project: { binding: 1, ...knowledgeProjection } }], as: "catalogueKnowledge",
     } },
   ]).cursor({ batchSize: 150 });
   for await (const row of cursor) {

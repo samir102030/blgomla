@@ -132,6 +132,7 @@ const AdminSidebar: React.FC<AdminSidebarProps> = ({
         { name: t("admin.quotations"), href: "/dashboard/quotations", perm: "quotations.view" },
         { name: t("admin.installations", "Installation jobs"), href: "/dashboard/installations", perm: "installations.view" },
         ...(import.meta.env.VITE_CATALOGUE_ENRICHMENT === "1" ? [{ name: t("admin.catalogueEnrichment", "Catalogue enrichment"), href: "/dashboard/catalogue-enrichment", perm: "products.edit" }] : []),
+        { name: t("searchAdmin.title"), href: "/dashboard/search-intelligence", perm: "analytics.view" },
         { name: t("admin.inventoryAlerts"), href: "/dashboard/inventory", perm: "analytics.view" },
         { name: t("admin.stockRequests", "Product requests"), href: "/dashboard/stock-requests", perm: "products.view" },
       ],
