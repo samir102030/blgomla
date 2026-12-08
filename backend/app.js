@@ -231,16 +231,11 @@ const migrationLimiter = rateLimit({
   store: new MongoRateLimitStore({ prefix: "rl:migration" }),
 });
 
-app.use(limiter);
-app.get("/api/v1/system-status", async (_req, res) => {
+app.get("/api/v1/system-status", limiter, async (_req, res) => {
   res.set("Cache-Control", "no-store");
   const result = await systemStatus(database, healthIdentity());
   return res.status(result.ok ? 200 : 503).json(result);
 });
-// A string prefix rather than the regex above: app.use() treats a RegExp
-// differently across Express majors, and this mount has to be exact.
-app.use("/api/upload/migration", migrationLimiter);
-
 app.use(async (req, res, next) => {
   try {
     await database.ensure();
@@ -250,6 +245,11 @@ app.use(async (req, res, next) => {
     res.status(503).json({ success: false, message: "Database temporarily unavailable. Please retry shortly." });
   }
 });
+
+app.use(limiter);
+// A string prefix rather than the regex above: app.use() treats a RegExp
+// differently across Express majors, and this mount has to be exact.
+app.use("/api/upload/migration", migrationLimiter);
 
 app.use(comingSoonGate);
 

@@ -49,11 +49,9 @@ export class MongoRateLimitStore {
   }
 
   /**
-   * The limiter runs before the DB-connect middleware in app.js, and
-   * bufferCommands is off, so a query issued while disconnected throws
-   * immediately. Skip the store in that case: during a Mongo outage nothing
-   * behind the limiter can succeed anyway, and a throw here would turn a
-   * database blip into a 500 on every single route.
+   * Do not issue Mongoose queries while the driver is disconnected. The
+   * storefront waits for Mongo before reaching its limiter. Status routes
+   * must still report readiness while Mongo is unavailable.
    */
   get available() {
     return mongoose.connection.readyState === 1;
