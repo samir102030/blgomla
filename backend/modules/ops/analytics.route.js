@@ -1,3 +1,4 @@
+import { getCatalogueQuality } from "../../controllers/catalogueQuality.controller.js";
 import express from "express";
 import {
   getSalesOverview,
@@ -34,6 +35,7 @@ router.post("/events", createEvent);
 router.use(protectRoute);
 
 // Admin merchandising insights (top searches, zero-results, top-viewed)
+router.get("/catalogue-quality", requirePermission("analytics.view"), getCatalogueQuality);
 router.get("/insights", requirePermission("analytics.view"), translateResponse, getInsights);
 
 // Operations backlog — everything awaiting staff action (admin/store only)

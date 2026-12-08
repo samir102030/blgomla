@@ -1,3 +1,5 @@
+import { titleIndex } from "./catalogueTitleIndex.js";
+import { catalogueAttributeSchema, componentClaims } from "./catalogueUnits.js";
 import { identityKey, modelValues } from "./catalogueIdentity.js";
 
 export const KNOWLEDGE_COLLECTION = "catalogueSearchDocuments";
@@ -10,7 +12,7 @@ export const units = {
   resolutionMP: "MP", supportedCameraMP: "MP", lensMM: "mm", angleDegrees: "°", channels: "channels",
   incomingMbps: "Mbps", hddSlots: "slots", maxStorageTB: "TB", ramGB: "GB", vramGB: "GB",
   ssdGB: "GB", hddCapacityTB: "TB", batteryCapacity: "mAh", cableLengthM: "m", displayInches: "in", refreshHz: "Hz", voltage: "V", resistanceOhms: "Ω", resistorWatts: "W",
-  connectorPins: "pins", packQuantity: "units",
+  capacitancePF: "pF", tolerancePct: "%", temperatureC: "°C", connectorPins: "pins", packQuantity: "units",
 };
 
 export function containsModel(title, model) {
@@ -43,6 +45,7 @@ const boolLabels = { "wi-fi": "wifi", wifi: "wifi", "built-in microphone": "micr
 
 function sellerClaims(product, checkedAt) {
   const output = [];
+  const { family } = catalogueAttributeSchema(product.categoryName);
   const add = (field, value, type, reference) => output.push(
     candidate(field, value, { type, reference }, null, checkedAt, "unverified", type === "structured" ? 0.65 : 0.35)
   );
@@ -76,6 +79,9 @@ function sellerClaims(product, checkedAt) {
     ["gpu", /\b((?:rtx|gtx|rx)\s*\d{4}(?:\s+ti)?)\b/i],
   ];
   for (const [type, input] of [["title", `${product.name ?? ""} ${product.nameAr ?? ""}`], ["description", product.description ?? ""]]) {
+    for (const [field, value] of Object.entries(componentClaims(input.slice(0, 5000), family))) {
+      add(field, value, type, `products/${product._id}/${type}`);
+    }
     for (const [field, pattern] of patterns) {
       const match = input.slice(0, 5000).match(pattern);
       if (match) add(field, ["cpu", "gpu", "ipRating", "wifi"].includes(field) ? match[1]?.toLowerCase() ?? true : Number(match[1]), type, `products/${product._id}/${type}`);
@@ -121,6 +127,8 @@ export function buildKnowledgeDocument(product, reviews, checkedAt) {
   return {
     _id: product._id,
     binding: bindingFor(product),
+    ...titleIndex(product),
+    attributeSchema: catalogueAttributeSchema(product.categoryName),
     modelKey: reviews.length ? identityKey(reviews[0].model) : undefined,
     catalogue: {
       sku: product.sku, model: reviews[0]?.model ?? product.model ?? modelValues(product.attributes)[0],
