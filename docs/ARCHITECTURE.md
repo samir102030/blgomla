@@ -20,7 +20,7 @@
 ┌───────────────────────────────────────────────────────────────────┐
 │  Vercel — blgomla  (api.belgmla.com)                │
 │  ───────────────────────────────────────────────────────────────  │
-│  Express + Node 20 (ESM) on Vercel Functions                      │
+│  Express + Node 24 (ESM) on Vercel Functions                      │
 │  · controllerWrapper → typed error envelopes                      │
 │  · helmet + CORS + rate-limit + audit logs                        │
 │  · in-memory LRU cache for hot read-only routes (TTL 30s–1m)      │
@@ -105,7 +105,7 @@ blgomla/
 
 | Concern           | Tool                                        |
 | ----------------- | ------------------------------------------- |
-| Runtime           | Node 20 LTS (ESM)                           |
+| Runtime           | Node 24 LTS (ESM)                           |
 | HTTP framework    | Express                                     |
 | ORM               | Mongoose (strict, no command buffering)     |
 | Auth              | JWT (access 15min + refresh 30d), bcrypt,   |
