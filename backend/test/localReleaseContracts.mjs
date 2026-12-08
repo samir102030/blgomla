@@ -239,11 +239,54 @@ try {
     ["DELETE", "/api/students/admin/catalog/products/:id"], ["PATCH", "/api/students/admin/catalog/products/:id"],
     ["GET", "/api/students/admin/catalog/products/:id"], ["POST", "/api/students/admin/maintenance"],
     ["PUT", "/api/returns/:id/status"], ["POST", "/api/notifications/admin/create"],
+    ["PUT", "/api/users/adminTime/:userId"], ["PUT", "/api/users/adminTimeEnd/:userId"],
+    ["PUT", "/api/stores/:id"], ["DELETE", "/api/stores/:id"],
+    ["PUT", "/api/stores/:id/safeDelete"], ["PUT", "/api/stores/:id/restore"],
+    ["PUT", "/api/stores/:id/activate"], ["PUT", "/api/stores/:id/deactivate"],
+    ["GET", "/api/reviews"], ["POST", "/api/reviews/:productId/:reviewId/request-hide"],
+    ["POST", "/api/reviews/:productId/:reviewId/request-delete"], ["POST", "/api/reviews/:productId/:reviewId/request-unhide"],
+    ["GET", "/api/reviews/requests/vendor/my-requests"], ["PUT", "/api/reviews/:productId/requests/:requestId/approve"],
+    ["PUT", "/api/reviews/:productId/requests/:requestId/reject"], ["PUT", "/api/reviews/:productId/:reviewId/visibility"],
+    ["DELETE", "/api/reviews/:productId/:reviewId"],
+    ["GET", "/api/collections/vendor/my-collections"], ["POST", "/api/collections"], ["PUT", "/api/collections/:id"],
+    ["DELETE", "/api/collections/:id"],
+    ["POST", "/api/advertisements"], ["GET", "/api/advertisements"], ["GET", "/api/advertisements/:advertisementId"],
+    ["PUT", "/api/advertisements/:advertisementId"], ["DELETE", "/api/advertisements/:advertisementId"],
+    ["GET", "/api/payouts/preview"], ["POST", "/api/payouts"], ["POST", "/api/payouts/:id/mark-paid"],
+    ["POST", "/api/payouts/:id/cancel"], ["PUT", "/api/payouts/my-details"], ["GET", "/api/payouts/:id"],
+    ["POST", "/api/chat/admin/merge-duplicate-generals"],
+    ["POST", "/api/hero-slides"], ["PUT", "/api/hero-slides/reorder"], ["POST", "/api/hero-slides/seed-defaults"],
+    ["PUT", "/api/hero-slides/:slideId"], ["DELETE", "/api/hero-slides/:slideId"],
+    ["POST", "/api/installation-services"], ["PUT", "/api/installation-services/reorder"],
+    ["POST", "/api/installation-services/seed-defaults"], ["PUT", "/api/installation-services/:serviceId"],
+    ["DELETE", "/api/installation-services/:serviceId"],
+    ["GET", "/api/quotations/:quotationId"], ["GET", "/api/quotations/:quotationId/pdf"],
+    ["PUT", "/api/quotations/:quotationId"], ["DELETE", "/api/quotations/:quotationId"],
+    ["GET", "/api/paymob-channels"], ["POST", "/api/paymob-channels"], ["PUT", "/api/paymob-channels/:id"],
+    ["PATCH", "/api/paymob-channels/:id/active"], ["DELETE", "/api/paymob-channels/:id"],
+    ["GET", "/api/contact"], ["PATCH", "/api/contact/:id"],
+    ["GET", "/api/brand-requests/:requestId"], ["POST", "/api/brand-requests/:requestId/approve"],
+    ["POST", "/api/brand-requests/:requestId/reject"],
+    ["GET", "/api/category-requests/:requestId"], ["POST", "/api/category-requests/:requestId/approve"],
+    ["POST", "/api/category-requests/:requestId/reject"],
+    ["POST", "/api/mosaic-cards"], ["PUT", "/api/mosaic-cards/:mosaicCardId"], ["DELETE", "/api/mosaic-cards/:mosaicCardId"],
+    ["PUT", "/api/layouts/:page"], ["POST", "/api/layouts/:page/reset"],
+    ["PUT", "/api/site-mode/admin"], ["GET", "/api/site-mode/admin/subscribers"], ["GET", "/api/subscribers"],
+    ["GET", "/api/data-reset/sections"], ["POST", "/api/data-reset/sections/:key"],
   ];
   for (const [method, contract] of staffOnly) {
     await check("shopper is denied by administrative permission gate", method, contract,
       contract.replace(/:\w+/g, missing), 403, { actor: "owner", data: method === "GET" ? undefined : {} });
   }
+  await route("push endpoint stays unavailable without its provider keys", "GET", "/api/notifications/push-key", 503,
+    { actor: "owner" }, rejected);
+  await route("push subscription requires keys", "POST", "/api/notifications/push-subscribe", 400,
+    { actor: "owner", data: {} }, rejected);
+  await route("notification preferences are saved for the caller", "PUT", "/api/notifications/preferences", 200,
+    { actor: "owner", data: { pushNotifications: false } }, ({ value }) => {
+      assert.equal(value.preferences.user, actors.owner.id);
+      assert.equal(value.preferences.pushNotifications, false);
+    });
   const notification = await Notification.create({ user: actors.owner._id, title: "RC3 Owner Only", message: "Local fixture" });
   const notice = "/api/notifications/" + notification.id;
   await check("other customer cannot read a private notification", "GET", "/api/notifications/:id", notice, 404, { actor: "other" });
@@ -256,6 +299,21 @@ try {
   await check("other customer cannot delete private notification", "DELETE", "/api/notifications/:id", notice, 404, { actor: "other" });
   await check("owner soft-deletes private notification", "DELETE", "/api/notifications/:id", notice, 200,
     { actor: "owner" }, async () => assert.equal((await Notification.findById(notification.id)).deleted, true));
+  const unread = await Notification.create({ user: actors.other._id, title: "Other customer's alert", message: "Local fixture" });
+  await route("mark-all only affects the signed-in owner", "PUT", "/api/notifications/mark-all-read", 200,
+    { actor: "owner" }, async () => assert.equal((await Notification.findById(unread.id)).read, false));
+  const conversation = await route("customer opens owned support conversation", "POST", "/api/chat/conversations", 200,
+    { actor: "owner", data: { type: "general" } }, ({ value }) => assert(value._id));
+  const thread = "/api/chat/conversations/" + conversation.value._id;
+  for (const [method, endpoint] of [["GET", "/messages"], ["POST", "/messages"], ["PUT", "/read"]]) {
+    await check("other customer cannot access the support conversation", method,
+      "/api/chat/conversations/:conversationId" + endpoint, thread + endpoint, 403,
+      { actor: "other", data: method === "POST" ? { content: "Local unauthorized fixture" } : undefined });
+  }
+  await check("owner can save message in their own support conversation", "POST",
+    "/api/chat/conversations/:conversationId/messages", thread + "/messages", 201,
+    { actor: "owner", data: { content: "RC3 local support message" } },
+    ({ value }) => assert(JSON.stringify(value).includes("RC3 local support message")));
 
   await route("by-ids treats a missing list as empty", "POST", "/api/products/by-ids", 200, { data: {} }, ({ value }) => assert.deepEqual(value.data, []));
   await route("by-ids returns requested public item", "POST", "/api/products/by-ids", 200, { data: { ids: [pid, missing] } }, ({ value }) => {
@@ -397,6 +455,15 @@ try {
   assert.equal(address.res.status, 201);
   const addressId = address.value.address?._id ?? address.value.data?._id ?? address.value._id;
   assert(addressId);
+  const addressPath = "/api/addresses/" + addressId;
+  await check("other customer cannot modify the owner's address", "PUT", "/api/addresses/:id", addressPath, 403,
+    { actor: "other", data: { name: "Other account" } });
+  await check("other customer cannot use owner's default address", "PUT", "/api/addresses/:id/default", addressPath + "/default",
+    404, { actor: "other" });
+  await check("owner can set default address", "PUT", "/api/addresses/:id/default", addressPath + "/default",
+    200, { actor: "owner" }, valid);
+  await check("other customer cannot delete the owner's address", "DELETE", "/api/addresses/:id", addressPath,
+    404, { actor: "other" });
   await Product.updateOne({ _id: pid }, { $set: { stock: 1 } });
   const checkoutData = { orderItems: [{ product: pid, quantity: 1 }], shippingAddress: addressId, paymentMethod: "cod", store: store.id };
   const checkouts = await Promise.all([1, 2].map(() => request("POST", "/api/orders", { actor: "owner", data: checkoutData })));
