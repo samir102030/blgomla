@@ -29,14 +29,13 @@ const MAX_LIMIT = 100;
  * @param {boolean} [useLean=false] - whether to use the lean() method when executing the query
  * @returns {Promise<Object>} a promise that resolves to the paginated results
  */
-export async function paginateQuery(page, limit, query, useLean = true) {
+export async function paginateQuery(page, limit, query, useLean = true, totalCount) {
   try {
     page = Math.max(Number(page) || DEFAULT_PAGE, 1);
     limit = Math.min(Math.max(Number(limit) || DEFAULT_LIMIT, 1), MAX_LIMIT);
 
     // Clone the query to count the total number of documents
-    const countQuery = query.model.find(query.getFilter());
-    const total = await countQuery.countDocuments();
+    const total = await (totalCount ?? query.model.find(query.getFilter()).countDocuments());
 
     // Calculate skip and pages
     const { skip, pages } = calculatePagination(page, limit, total);

@@ -1,4 +1,5 @@
 {
+  "git": { "deploymentEnabled": { "codex/belgmla-rc2": false } },
   "rewrites": [
     {
       "source": "/api/(.*)",
@@ -10,7 +11,7 @@
     },
     { "source": "/", "destination": "/index.html" },
     {
-      "source": "/:page(contact|terms|privacy|brands|products|deals|electronics|students|compare|login|forgot-password|verify-email|cart|checkout|wishlist|collections|installations|installation|account|notifications|vendor-registration|vendor-registration-success|dashboard|vendor)",
+      "source": "/:page(contact|terms|privacy|brands|products|deals|electronics|students|compare|login|forgot-password|verify-email|cart|checkout|wishlist|collections|installations|installation|account|notifications|vendor-registration|vendor-registration-success|dashboard|vendor|system-status)",
       "destination": "/index.html"
     },
     { "source": "/:section(product|collections|reset-password|order-confirmation)/:id", "destination": "/index.html" },

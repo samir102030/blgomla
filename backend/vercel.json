@@ -1,4 +1,5 @@
 {
+  "git": { "deploymentEnabled": { "codex/belgmla-rc2": false } },
   "routes": [
     {
       "src": "/(.*)",

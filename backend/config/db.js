@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { databaseTarget } from "../utils/databaseTarget.js";
 
 mongoose.set("strictQuery", true);
 mongoose.set("bufferCommands", false);
@@ -44,11 +45,11 @@ export default function connectDB() {
   if (mongoose.connection.readyState === 1) return Promise.resolve(mongoose);
   if (state.pending) return state.pending;
 
-  const uri = process.env.MONGO_URI || process.env.MONGODB_URI;
-  if (!uri) {
-    return Promise.reject(Object.assign(new Error("Database configuration is missing"), {
-      code: "MONGO_CONFIG_MISSING",
-    }));
+  let target;
+  try {
+    target = databaseTarget();
+  } catch (error) {
+    return Promise.reject(error);
   }
 
   // The driver monitors topology after the first successful connection. Let
@@ -57,7 +58,8 @@ export default function connectDB() {
   const client = mongoose.connection.getClient();
   const connect = state.driverActive && client
     ? client.db().command({ ping: 1 }, { timeoutMS: 2500 }).then(() => mongoose)
-    : mongoose.connect(uri, {
+    : mongoose.connect(target.uri, {
+        ...(target.dbName ? { dbName: target.dbName } : {}),
         serverSelectionTimeoutMS: 8000,
         connectTimeoutMS: 8000,
         socketTimeoutMS: 45000,

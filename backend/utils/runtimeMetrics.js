@@ -4,11 +4,13 @@ const cutoffs = [5, 10, 25, 50, 100, 200, 500, 1_000, 2_000, 5_000, 10_000, 30_0
 const minutes = new Map();
 let firstRequest = true;
 
-export function observeRuntime(_req, res, next) {
+export function observeRuntime(req, res, next) {
   const started = performance.now();
   const cold = firstRequest;
   firstRequest = false;
+  const api = req.path.startsWith("/api/");
   res.once("finish", () => {
+    const duration = performance.now() - started;
     const minute = Math.floor(Date.now() / 60_000);
     let counters = minutes.get(minute);
     if (!counters) {
@@ -19,7 +21,12 @@ export function observeRuntime(_req, res, next) {
     counters.total++;
     counters.errors += Number(res.statusCode >= 500);
     counters.coldStarts += Number(cold);
-    const index = cutoffs.findIndex(value => performance.now() - started <= value);
+    const index = cutoffs.findIndex(value => duration <= value);
+    if (api && process.env.BELGMLA_OBSERVABILITY_LOGS === "1") {
+      // Keep endpoint URLs, query text and user identifiers out of the log drain.
+      console.info(JSON.stringify({ event: "api_request", at: Date.now(), status: res.statusCode,
+        durationMs: Math.round(duration), cold }));
+    }
     counters.histogram[index < 0 ? cutoffs.length : index]++;
   });
   next();

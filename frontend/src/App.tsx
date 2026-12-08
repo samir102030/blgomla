@@ -22,6 +22,7 @@ const GeneralSupportChat = lazy(() => import("./components/GeneralSupportChat"))
 const InstallPrompt = lazy(() => import("./components/InstallPrompt"));
 const RouteAnalytics = lazy(() => import("./components/RouteAnalytics"));
 const ExitIntentPopup = lazy(() => import("./components/ExitIntentPopup"));
+const SystemStatusPage = lazy(() => import("./pages/SystemStatusPage"));
 const SocialProofToast = lazy(() => import("./components/SocialProofToast"));
 
 // ── Error Boundary ──
@@ -210,6 +211,7 @@ function App() {
             element={<CollectionDetailPage />}
           />
           <Route path="/account" element={<MyAccountPage />} />
+          <Route path="/system-status" element={<SystemStatusPage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route
             path="/account/notifications"

@@ -1,3 +1,4 @@
+import { matchesPaymentAmount } from "../utils/paymentReconciliation.js";
 import express from "express";
 import { controllerWrapper } from "../utils/wrappers.js";
 import { verifyToken } from "../middleware/auth.middleware.js";
@@ -43,6 +44,15 @@ const router = express.Router();
  * and still answers 200 — which is what stops the gateway retrying again.
  */
 const unpaid = (orderId) => ({ _id: orderId, isPaid: { $ne: true } });
+async function adjudicateReceipt(orderId, amount, currency) {
+  const order = await Order.findById(orderId).select("totalPrice isPaid").lean();
+  if (!order || order.isPaid) return null;
+  if (!matchesPaymentAmount(order.totalPrice, amount, currency)) {
+    throw Object.assign(new Error("Received payment does not match the order amount or currency"), { status: 409 });
+  }
+  return { ...unpaid(orderId), totalPrice: order.totalPrice };
+}
+
 
 /**
  * GET /api/payments/methods
@@ -167,10 +177,10 @@ router.post(
         const orderId = paymentIntent.metadata?.orderId;
 
         if (orderId) {
-          // Claim it once — see the note above. A retry finds nothing and
-          // sends nothing.
+          const claim = await adjudicateReceipt(orderId, paymentIntent.amount_received, paymentIntent.currency);
+          if (!claim) return res.status(200).json({ received: true });
           const order = await Order.findOneAndUpdate(
-            unpaid(orderId),
+            claim,
             {
               isPaid: true,
               paidAt: new Date(),
@@ -203,7 +213,7 @@ router.post(
       res.status(200).json({ received: true });
     } catch (err) {
       console.error("[Stripe Webhook] Error:", err.message);
-      res.status(400).json({ error: err.message });
+      res.status(err.status === 409 ? 409 : 400).json({ error: err.message });
     }
   })
 );
@@ -238,10 +248,10 @@ router.post(
       const merchantOrderId = obj?.order?.merchant_order_id;
 
       if (merchantOrderId) {
-        // Claim it once — see the note above. A retry finds nothing and
-        // sends nothing.
+        const claim = await adjudicateReceipt(merchantOrderId, obj.amount_cents, obj.currency);
+        if (!claim) return res.status(200).json({ received: true });
         const order = await Order.findOneAndUpdate(
-          unpaid(merchantOrderId),
+          claim,
           {
             isPaid: true,
             paidAt: new Date(),
