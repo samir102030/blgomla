@@ -236,7 +236,7 @@ export const createPaymobPayment = async (
  */
 export const verifyPaymobHmac = (data, hmac) => {
   const secret = process.env.PAYMOB_HMAC_SECRET;
-  if (!secret) return false;
+  if (!secret || typeof hmac !== "string" || !/^[a-f0-9]{128}$/i.test(hmac)) return false;
 
   // Paymob HMAC calculation
   const fields = [
@@ -253,21 +253,21 @@ export const verifyPaymobHmac = (data, hmac) => {
     data.is_refunded,
     data.is_standalone_payment,
     data.is_voided,
-    data.order,
+    data.order?.id,
     data.owner,
     data.pending,
-    data.source_data_pan,
-    data.source_data_sub_type,
-    data.source_data_type,
+    data.source_data?.pan,
+    data.source_data?.sub_type,
+    data.source_data?.type,
     data.success,
   ].join("");
 
   const calculatedHmac = crypto
     .createHmac("sha512", secret)
     .update(fields)
-    .digest("hex");
+    .digest();
 
-  return calculatedHmac === hmac;
+  return crypto.timingSafeEqual(calculatedHmac, Buffer.from(hmac, "hex"));
 };
 
 /* ─────────────────────────────────────────────────
