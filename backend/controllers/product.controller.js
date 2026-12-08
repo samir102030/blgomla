@@ -1360,21 +1360,18 @@ export const addProductReview = controllerWrapper(
     product.calculateRating();
     await product.save();
 
-    // Create notification for store owner about new review
-    const store = await mongoose
-      .model("Store")
-      .findById(product.store)
-      .populate("owner");
-    if (store && store.owner) {
-      const reviewer = await User.findById(userId);
-      await Notification.create({
-        user: store.owner._id,
-        title: "New Product Review",
-        message: `Your product "${product.name}" received a new review from ${
-          reviewer?.name || "A customer"
-        }`,
-        type: "review",
-      });
+    try {
+      const store = await Store.findById(product.store).select("owner");
+      if (store?.owner) {
+        await Notification.create({
+          user: store.owner,
+          title: "New Product Review",
+          message: `Your product "${product.name}" received a new review from ${req.user.name || "A customer"}`,
+          type: "product",
+        });
+      }
+    } catch (error) {
+      console.error("Could not notify the store of a saved review:", error.name);
     }
 
     logAudit(req, "review.created", "product", product._id, {

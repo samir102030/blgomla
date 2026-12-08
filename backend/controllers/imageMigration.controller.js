@@ -3,6 +3,7 @@ import Product from "../models/product.model.js";
 import Category from "../models/category.model.js";
 import { controllerWrapper } from "../utils/wrappers.js";
 import { logAudit } from "../utils/audit.js";
+import { identifyUpload } from "../utils/fileSignature.js";
 import { ANY_AUDIENCE } from "../utils/electronicsVisibility.js";
 
 /**
@@ -485,6 +486,10 @@ export const pushImageMigration = controllerWrapper(
     }
     if (!req.file?.buffer?.length) {
       return res.status(400).json({ success: false, message: "No image was sent." });
+    }
+
+    if (identifyUpload(req.file.buffer).kind !== "image") {
+      return res.status(400).json({ success: false, message: "A recognised image is required." });
     }
 
     const productId = String(req.body?.productId || "");
