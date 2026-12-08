@@ -20,9 +20,11 @@ const brandAliases = [
 
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const boundary = "[^\\p{L}\\p{N}]";
+const whitespace = "[\\s\u00a0\u202f]+";
+const termLimit = 160;
 
 const arLetters = { ا: "[اأإآٱ]", ي: "[يى]", ه: "[هة]" };
-const fold = (text) => String(text ?? "").trim().slice(0, 160).normalize("NFKC").toLowerCase()
+const fold = (text) => String(text ?? "").trim().slice(0, termLimit).normalize("NFKC").toLowerCase()
   .replace(/[ً-ْـ]/g, "")
   .replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه")
   .replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) & 15))
@@ -31,7 +33,7 @@ const fold = (text) => String(text ?? "").trim().slice(0, 160).normalize("NFKC")
 const terms = new Map(aliases.map(group => group.map(fold)).flatMap(group => group.map(word => [word, group])));
 const brandTerms = brandAliases.map(group => group.map(fold));
 const termPattern = (text) => [...text].map((char) => {
-  if (char === " ") return "\\s+";
+  if (char === " ") return whitespace;
   if (/[\u0621-\u064a]/.test(char)) return (arLetters[char] || escape(char)) + "[ً-ْـ]*";
   return escape(char);
 }).join("");
@@ -71,15 +73,20 @@ const pattern = (term) => {
 const referenceRequest = [
   /^(?:سعر|مواصفات)\s+(.+)$/u,
   /^هل\s+(.+?)\s+متوفر$/u,
-  /^(.+?)\s+(?:price|specs|in stock)$/u,
+  /^(.+?)\s+(?:price|specs|in stock)$/iu,
 ];
 
 export function catalogueSearch(raw, { autocomplete = false } = {}) {
   const text = fold(raw);
   const intent = extractCatalogueIntent(text);
+  const original = String(raw ?? "").trim();
+  // Keep broad lexical search capped. Explicit long-title requests may use a
+  // bounded full reference so the end of a model name is never truncated.
+  const referenceText = original.length <= termLimit ? intent.terms
+    : original.length <= 320 ? original.toLowerCase() : "";
   const reference = Object.keys(intent.filters).length || intent.usages.length ? null
-    : referenceRequest.map(pattern => pattern.exec(intent.terms)?.[1]).find(Boolean);
-  const referenceExact = reference ? new RegExp(`^${termPattern(reference.trim())}$`, "iu") : null;
+    : referenceRequest.map(pattern => pattern.exec(referenceText)?.[1]).find(Boolean);
+  const referenceExact = reference ? new RegExp(`^${termPattern(reference.trim().replace(/\s+/gu, " "))}$`, "iu") : null;
   let spaced = intent.terms;
   for (const group of brandTerms) {
     for (const alias of [...group].sort((a, b) => b.length - a.length)) {

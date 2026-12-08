@@ -4,6 +4,16 @@ import { catalogueSearch, productSearchClauses } from "../utils/catalogueSearch.
 
 const title = "Hikvision DS-KH6110-WE1 Network Camera";
 
+test("explicit references match nonbreaking spaces and full long titles", () => {
+  const compact = catalogueSearch("سعر Magsafe Charger Silicone Cover Normal");
+  assert.match("Magsafe\u00a0Charger Silicone Cover Normal", compact.referenceExact);
+  assert.doesNotMatch("Magsafe Charger Silicone Cover Normal V2", compact.referenceExact);
+  const longTitle = "Brand RTX™ Camera " + "Fixture Component ".repeat(10) + "Model X9";
+  const long = catalogueSearch(`مواصفات ${longTitle}`);
+  assert.match(longTitle, long.referenceExact);
+  assert.doesNotMatch(longTitle.replace("X9", "X8"), long.referenceExact);
+});
+
 test("known bilingual aliases and single-edit spellings match the actual brand", () => {
   for (const query of ["Hikvision", "هيك فيجن", "هيكفيجن", "hikvison", "hikivsion"]) {
     const { tokens } = catalogueSearch(query);
