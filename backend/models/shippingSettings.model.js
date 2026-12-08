@@ -39,7 +39,16 @@ const ShippingSettings = mongoose.model(
 
 export const getShippingSettings = async () => {
   let doc = await ShippingSettings.findOne({ key: "default" });
-  if (!doc) doc = await ShippingSettings.create({ key: "default" });
+  if (!doc) {
+    try {
+      doc = await ShippingSettings.findOneAndUpdate({ key: "default" }, { $setOnInsert: { key: "default", createdAt: new Date(), updatedAt: new Date() } },
+        { upsert: true, new: true, timestamps: false });
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+      doc = await ShippingSettings.findOne({ key: "default" });
+      if (!doc) throw error;
+    }
+  }
   return doc;
 };
 
