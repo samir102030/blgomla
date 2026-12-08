@@ -67,3 +67,40 @@ test("Egyptian requests extract verifiable constraints separately from product i
     assert.equal(search.tokens.length, 1);
   }
 });
+
+test("advanced catalogue discovery distinguishes requirements, preferences and budget", async () => {
+  const { understandCatalogueQuery } = await import("../utils/catalogueUnderstanding.js");
+  const camera = understandCatalogueQuery("عايز كاميرا هايكفيجن ٤ ميجا بصوت في حدود ١٥٠٠ جنيه");
+  assert.equal(camera.category, "camera");
+  assert.equal(camera.brand, "Hikvision");
+  assert.equal(camera.maxPrice, 1500);
+  assert.deepEqual(camera.specs, { resolutionMP: 4, microphone: true });
+  const laptop = understandCatalogueQuery("laptop for travel between 9000 and 15000 EGP, preferably 16 GB RAM");
+  assert.equal(laptop.minPrice, 9000);
+  assert.equal(laptop.maxPrice, 15000);
+  assert.deepEqual(laptop.specs, {});
+  assert.deepEqual(laptop.preferences, { ramGB: 16 });
+});
+
+test("product compatibility keeps protocol, target model and target specs separate", async () => {
+  const { understandCatalogueQuery } = await import("../utils/catalogueUnderstanding.js");
+  const nvr = understandCatalogueQuery("NVR مناسب لكاميرات Hikvision 6MP DS-2CD6086");
+  assert.deepEqual(nvr.categories, ["NVR Recorders"]);
+  assert.deepEqual(nvr.specs, { supportedCameraMP: { $gte: 6 } });
+  assert.equal(nvr.compatibility.targetModel, "ds-2cd6086");
+  const hdd = understandCatalogueQuery("هارد مناسب لجهاز تسجيل 32 قناة");
+  assert.equal(hdd.category, "storage");
+  assert.ok(hdd.compatibility);
+  assert.equal(hdd.specs.channels, undefined);
+});
+
+test("SKU normalization preserves collisions and excludes model claims from descriptions", async () => {
+  const { exactIdentifier, modelKeys, syncIdentityUpdate } = await import("../utils/catalogueIdentity.js");
+  assert.equal(exactIdentifier("sku KS‑١٥٩٥٩٨").key, "ks159598");
+  assert.equal(exactIdentifier("162338").key, "162338");
+  const attrs = [{ name: "Model Number", value: "CAM‑XYZ38" }, { name: "Description", value: "CAM-FAKE1" }];
+  assert.deepEqual(modelKeys(attrs), ["camxyz38"]);
+  const update = { $set: { attributes: attrs, searchModels: ["camfake1"] } };
+  syncIdentityUpdate(update);
+  assert.deepEqual(update.$set.searchModels, ["camxyz38"]);
+});

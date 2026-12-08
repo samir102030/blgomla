@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { setIdentity, syncIdentityUpdate } from "../utils/catalogueIdentity.js";
 
 const reviewSchema = new mongoose.Schema(
   {
@@ -333,6 +334,10 @@ const productSchema = new mongoose.Schema(
       default: 0,
     },
 
+    searchEvidence: { type: mongoose.Schema.Types.Mixed, select: false, immutable: true },
+    searchSku: { type: String, select: false },
+    searchModels: { type: [String], default: undefined, select: false },
+
     // ── Specs ──
     features: [
       {
@@ -497,6 +502,42 @@ productSchema.pre("save", function (next) {
     const ts = Date.now().toString(36).toUpperCase();
     const unique = this._id.toString().slice(-6).toUpperCase();
     this.sku = `${prefix}-${ts}-${unique}`;
+  }
+  next();
+});
+
+// Keep derived identities on the same document as their authoritative fields.
+productSchema.pre("save", function () {
+  if (this.isNew) this.searchEvidence = undefined;
+  if (this.isNew || this.isModified("sku") || this.isModified("attributes")
+      || this.isModified("searchSku") || this.isModified("searchModels")) setIdentity(this);
+});
+productSchema.pre(["findOneAndUpdate", "updateOne", "updateMany"], function () {
+  syncIdentityUpdate(this.getUpdate());
+});
+productSchema.pre(["findOneAndReplace", "replaceOne"], function () {
+  delete this.getUpdate().searchEvidence;
+  setIdentity(this.getUpdate());
+});
+productSchema.pre("insertMany", function (next, documents) {
+  for (const document of documents) {
+    document.searchEvidence = undefined;
+    setIdentity(document);
+  }
+  next();
+});
+productSchema.pre("bulkWrite", function (next, operations) {
+  for (const operation of operations) {
+    if (operation.insertOne) {
+      delete operation.insertOne.document.searchEvidence;
+      setIdentity(operation.insertOne.document);
+    }
+    if (operation.replaceOne) {
+      delete operation.replaceOne.replacement.searchEvidence;
+      setIdentity(operation.replaceOne.replacement);
+    }
+    if (operation.updateOne) syncIdentityUpdate(operation.updateOne.update);
+    if (operation.updateMany) syncIdentityUpdate(operation.updateMany.update);
   }
   next();
 });

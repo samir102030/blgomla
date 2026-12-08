@@ -254,7 +254,7 @@ const Header: React.FC = () => {
       setSearching(false);
       return;
     }
-    let cancelled = false;
+    const request = new AbortController();
     const timer = setTimeout(async () => {
       setSearching(true);
       setShowDropdown(true);
@@ -263,8 +263,8 @@ const Header: React.FC = () => {
           products?: SuggestProduct[];
           brands?: SuggestRef[];
           categories?: SuggestRef[];
-        }>("/products/search-suggestions", { params: { q } });
-        if (!cancelled) {
+        }>("/products/search-suggestions", { params: { q }, signal: request.signal });
+        if (!request.signal.aborted) {
           setSuggestions({
             products: data.products || [],
             brands: data.brands || [],
@@ -272,13 +272,13 @@ const Header: React.FC = () => {
           });
         }
       } catch {
-        if (!cancelled) setSuggestions(EMPTY_SUGGESTIONS);
+        if (!request.signal.aborted) setSuggestions(EMPTY_SUGGESTIONS);
       } finally {
-        if (!cancelled) setSearching(false);
+        if (!request.signal.aborted) setSearching(false);
       }
     }, 250);
     return () => {
-      cancelled = true;
+      request.abort();
       clearTimeout(timer);
     };
   }, [searchQuery]);

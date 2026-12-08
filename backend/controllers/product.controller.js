@@ -1,3 +1,5 @@
+import { advancedSearchEnabled, exactCatalogueIds, exactIdentifier } from "../utils/catalogueIdentity.js";
+import { understoodSearchPlan, understandCatalogueQuery } from "../utils/catalogueUnderstanding.js";
 import { catalogueFacets } from "../utils/catalogueFacets.js";
 import { catalogueTiming } from "../utils/catalogueTiming.js";
 import { indexedCandidates, mergeIndexedCatalogue } from "../utils/catalogueIndex.js";
@@ -66,6 +68,48 @@ const buildSearchFilter = async (raw, { managed = false, hybrid = false, timing 
   const plan = { ...mergeIndexedCatalogue(clauses, catalogueRank(search), candidates), maxPrice: search.maxPrice };
   rankingDone?.();
   return plan;
+};
+
+const publicSearchScope = (deleted) => ({
+  isActive: true, deleted, approvalStatus: "approved", audience: ANY_AUDIENCE,
+});
+
+const advancedPublicPlan = async (raw, deleted, { autocomplete = false, timing } = {}) => {
+  if (!raw || !advancedSearchEnabled()) return null;
+  const identifier = exactIdentifier(raw);
+  if (identifier) {
+    const done = timing?.start("mongo_identity");
+    const ids = await exactCatalogueIds(Product, identifier, publicSearchScope(deleted));
+    done?.();
+    if (ids?.length || (identifier.type && ids)) {
+      return { clauses: [{ _id: { $in: ids } }], rank: null, exact: identifier.type ?? "identifier" };
+    }
+  }
+  if (autocomplete) return null;
+  const understood = understandCatalogueQuery(raw);
+  if (!understood) return null;
+  if (!understood.compatibility) {
+    const text = String(raw).trim();
+    const fullTitle = !Object.keys(understood.specs).length || text.split(/\s+/u).length >= 7
+      ? text : null;
+    const referencePattern = !understood.usage ? catalogueSearch(raw).referenceExact : null;
+    const reference = referencePattern && (!Object.keys(understood.specs).length || text.split(/\s+/u).length >= 7)
+      ? referencePattern : null;
+    if (reference || fullTitle && !understood.usage && /^[^؟?]+$/u.test(fullTitle)) {
+      const exact = await Product.find({
+        ...publicSearchScope(deleted), $or: [
+          ...(fullTitle ? [{ name: fullTitle }, { nameAr: fullTitle }] : []),
+          ...(reference ? [{ name: reference }, { nameAr: reference }, { sku: reference }] : []),
+        ],
+      }).select("_id").lean();
+      if (exact.length) return {
+        clauses: [{ _id: { $in: exact.map(item => item._id) } },
+          ...(understood.available ? [{ stock: { $gte: understood.quantity ?? 1 } }] : [])],
+        rank: null, exact: "reference",
+      };
+    }
+  }
+  return understoodSearchPlan(understood, ...await loadSearchVocabulary());
 };
 
 const normalizeBulkPricing = (bulkPricing = []) => {
@@ -404,7 +448,7 @@ export const getSearchSuggestions = controllerWrapper(
   "getSearchSuggestions",
   async (req, res) => {
     const raw = String(req.query.q ?? req.query.search ?? "").trim();
-    if (process.env.CATALOGUE_SEARCH_ENGINE === "meili") res.set("Cache-Control", "no-store");
+    if (advancedSearchEnabled() || process.env.CATALOGUE_SEARCH_ENGINE === "meili") res.set("Cache-Control", "no-store");
     // Require 2+ chars so a single letter doesn't scan the whole catalog.
     if (raw.length < 2) {
       return res
@@ -417,9 +461,13 @@ export const getSearchSuggestions = controllerWrapper(
     if (!rxs.length) {
       return res.status(200).json({ success: true, products: [], brands: [], categories: [] });
     }
-    const vocabulary = await loadSearchVocabulary();
-    const candidates = await indexedCandidates(raw, search, vocabulary);
-    const { clauses, rank } = mergeIndexedCatalogue(productSearchClauses(search, ...vocabulary), catalogueRank(search), candidates);
+    let plan = await advancedPublicPlan(raw, { $ne: true }, { autocomplete: true });
+    if (!plan) {
+      const vocabulary = await loadSearchVocabulary();
+      const candidates = await indexedCandidates(raw, search, vocabulary);
+      plan = mergeIndexedCatalogue(productSearchClauses(search, ...vocabulary), catalogueRank(search), candidates);
+    }
+    const { clauses, rank } = plan;
 
     const productFilter = {
       isActive: true,
@@ -440,7 +488,7 @@ export const getSearchSuggestions = controllerWrapper(
     const [products, brands, categories] = await Promise.all([
       Product.aggregate([
         { $match: productFilter },
-        { $set: { relevance: rank } },
+        ...(rank ? [{ $set: { relevance: rank } }] : []),
         { $sort: { relevance: -1, soldCount: -1, rating: -1, _id: 1 } },
         { $limit: 6 },
         { $project: { name: 1, nameAr: 1, slug: 1, price: 1, salePercentage: 1, saleActive: 1, images: 1 } },
@@ -731,8 +779,10 @@ export const getStorefrontProducts = controllerWrapper(
       approvalStatus: "approved",
     };
 
-    if (search && process.env.CATALOGUE_SEARCH_ENGINE === "meili") res.set("Cache-Control", "no-store");
-    const searchPlan = await buildSearchFilter(search, { hybrid: !sortBy || sortBy === "relevance", timing });
+    if (search && (advancedSearchEnabled() || process.env.CATALOGUE_SEARCH_ENGINE === "meili")) res.set("Cache-Control", "no-store");
+    const searchPlan = await advancedPublicPlan(search, false, { timing })
+      ?? await buildSearchFilter(search, { hybrid: !sortBy || sortBy === "relevance", timing });
+    const effectiveSort = sortBy && sortBy !== "relevance" ? sortBy : searchPlan?.sort ?? sortBy;
     if (searchPlan?.clauses.length) query.$and = searchPlan.clauses;
     if (searchPlan) query.audience = ANY_AUDIENCE;
     // A category selected from the menu may be a branch rather than a leaf, and
@@ -770,19 +820,22 @@ export const getStorefrontProducts = controllerWrapper(
       query.salePercentage = { $gt: 0 };
     }
     if (rating) query.rating = { $gte: Number(rating) };
-    if (minPrice || maxPrice || searchPlan?.maxPrice !== undefined) {
+    if (minPrice || maxPrice || searchPlan?.maxPrice !== undefined || searchPlan?.minPrice !== undefined) {
       query.price = {};
       if (minPrice) query.price.$gte = Number(minPrice);
       if (maxPrice) query.price.$lte = Number(maxPrice);
+      if (searchPlan?.minPrice !== undefined) {
+        query.price.$gte = Math.max(query.price.$gte ?? 0, searchPlan.minPrice);
+      }
       if (searchPlan?.maxPrice !== undefined) {
         query.price.$gt = 0;
         query.price.$lte = Math.min(query.price.$lte ?? Infinity, searchPlan.maxPrice);
       }
     }
 
-    const rank = searchPlan && (!sortBy || sortBy === "relevance") ? searchPlan.rank : null;
+    const rank = searchPlan && (!effectiveSort || effectiveSort === "relevance") ? searchPlan.rank : null;
     let sortOption = rank ? { soldCount: -1, rating: -1, _id: 1 } : { createdAt: -1, _id: 1 };
-    switch (sortBy) {
+    switch (effectiveSort) {
       case "price_asc": sortOption = { price: 1 }; break;
       case "price_desc": sortOption = { price: -1 }; break;
       case "newest": sortOption = { createdAt: -1 }; break;
@@ -818,7 +871,15 @@ export const getStorefrontProducts = controllerWrapper(
     if (search && result.total === 0) {
       logEventSafe({ type: "search_no_results", query: String(search) });
     }
-    timing.send({ ...result, facets });
+    const clarification = result.total === 0
+      ? searchPlan?.clarification ?? (searchPlan?.requiresEvidence ? "verifiedSpecs" : null)
+      : null;
+    const searchDetails = searchPlan?.understood || searchPlan?.exact ? {
+      mode: searchPlan.exact ? "identity" : searchPlan.understood.intent,
+      interpretation: searchPlan.understood,
+      clarification,
+    } : undefined;
+    timing.send({ ...result, facets, ...(searchDetails ? { searchDetails } : {}) });
   }
 );
 
@@ -828,6 +889,9 @@ export const updateProduct = controllerWrapper(
   async (req, res) => {
     const { productId } = req.params;
     const updateData = req.body;
+    if (!updateData || Array.isArray(updateData)) {
+      return res.status(400).json({ success: false, message: "Expected product fields" });
+    }
     if (updateData.bulkPricing !== undefined) {
       updateData.bulkPricing = normalizeBulkPricing(updateData.bulkPricing);
     }
@@ -1196,6 +1260,9 @@ export const filterProducts = controllerWrapper(
       query.price = {};
       if (minPrice) query.price.$gte = Number(minPrice);
       if (maxPrice) query.price.$lte = Number(maxPrice);
+      if (searchPlan?.minPrice !== undefined) {
+        query.price.$gte = Math.max(query.price.$gte ?? 0, searchPlan.minPrice);
+      }
     }
     // Filter by attributes (array of {name, value})
     if (attributes) {

@@ -100,6 +100,7 @@ const fromQuery = (params: URLSearchParams) => ({
 
 const ProductsContent: React.FC = () => {
   const { t } = useTranslation();
+  const [clarification, setClarification] = useState<string>();
   const [attempt, setAttempt] = useState<ReturnType<typeof recordSearch>>();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -218,6 +219,7 @@ const ProductsContent: React.FC = () => {
 
     setLoading(true);
     setError(undefined);
+    setClarification(undefined);
     const startedAt = performance.now();
 
     axiosInstance
@@ -226,6 +228,7 @@ const ProductsContent: React.FC = () => {
         if (request.signal.aborted) return;
         const products = data.data || [];
         setRows(products);
+        setClarification(data.searchDetails?.clarification);
         setAttempt(typeof params.search === "string"
           ? recordSearch(params.search, data.total ?? 0, performance.now() - startedAt,
             products.map((product: { _id: string }) => product._id))
@@ -549,7 +552,9 @@ const ProductsContent: React.FC = () => {
                   {t("No products found")}
                 </h3>
                 <p className="text-sm text-[var(--text-muted)] mb-4">
-                  {t("Try adjusting your filters or search terms.")}
+                  {clarification
+                    ? t(`searchClarification.${clarification}`, { defaultValue: t("Try adjusting your filters or search terms.") })
+                    : t("Try adjusting your filters or search terms.")}
                 </p>
                 <button
                   onClick={clearAll}

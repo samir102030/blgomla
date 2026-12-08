@@ -20,6 +20,9 @@ const DEFAULT_LIMIT = 10;
   and that one keeps them safe if the projection ever changes again.
 */
 const LIST_PROJECTION = {
+  searchSku: 0,
+  searchModels: 0,
+  searchEvidence: 0,
   reviews: 0,
   reviewRequests: 0,
   suggestedPrices: 0,

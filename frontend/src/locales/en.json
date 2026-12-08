@@ -1,4 +1,8 @@
 {
+  "searchClarification.rephrase": "Enter one specification per choice and tell us which features are required.",
+  "searchClarification.poeDetails": "Enter the camera model, PoE standard, and power draw per camera so we can check compatibility.",
+  "searchClarification.targetModel": "Enter the exact model of the device you need this product to work with.",
+  "searchClarification.verifiedSpecs": "No match has verified specifications for this request. Enter a model number if you know it, or adjust the search.",
   "Home": "Home",
   "Hot Deals": "Hot Deals",
   "All Products": "All Products",
