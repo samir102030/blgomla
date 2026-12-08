@@ -7,10 +7,12 @@ export const identityKey = (value) => String(value ?? "").slice(0, 160)
 
 const modelLabel = /^(?:model(?: (?:number|no\.?))?|manufacturer model(?: number)?|رقم الموديل|الموديل|موديل)$/iu;
 
-export const modelKeys = (attributes) => [...new Set((Array.isArray(attributes) ? attributes : [])
+export const modelValues = (attributes) => (Array.isArray(attributes) ? attributes : [])
   .filter(attribute => modelLabel.test(String(attribute?.name ?? "").normalize("NFKC").trim()))
-  .map(attribute => identityKey(attribute.value))
-  .filter(Boolean))];
+  .map(attribute => String(attribute.value ?? "").trim())
+  .filter(Boolean);
+
+export const modelKeys = (attributes) => [...new Set(modelValues(attributes).map(identityKey).filter(Boolean))];
 
 export function exactIdentifier(raw) {
   const value = String(raw ?? "").normalize("NFKC").trim();

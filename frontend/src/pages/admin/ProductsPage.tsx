@@ -12,6 +12,7 @@ import { axiosInstance } from "../../lib/axios";
 import AddProductModal from "../../components/AddProductModal";
 import ProductDetailsModal from "../../components/ProductDetailsModal";
 import StockGapsCard from "../../components/admin/StockGapsCard";
+import CatalogueAliases from "../../components/admin/CatalogueAliases";
 import RepriceCard from "../../components/admin/RepriceCard";
 import EditProductModal from "../../components/EditProductModal";
 import DeleteProductModal from "../../components/DeleteProductModal";
@@ -376,6 +377,7 @@ const ProductsPage: React.FC = () => {
       {/* Priced products nobody can buy. Hides itself when there are none. */}
       <StockGapsCard />
       <RepriceCard />
+      {(user?.role === "admin" || user?.role === "super_admin") && <CatalogueAliases brands={safeBrands} categories={safeCategories} />}
 
       {loading && (
         <div className="text-sm text-gray-500">

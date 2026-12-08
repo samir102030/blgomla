@@ -22,6 +22,15 @@ const products = [
   ["monitor", /\bmonitors?\b|شاش(?:ه|ات)|(?:^| )shasha(?: |$)/i, ["Office & Home Monitors", "Gaming Monitors", "Professional Monitors", "Used Monitors"]],
   ["camera", /\b(?:cctv|cameras?|cameraat|kamira)\b|كامير(?:ا|ات|ه)|كامر(?:ا|ات|ه)|مراقبه/i, ["IP Cameras", "Analog HD Cameras", "Wi-Fi & Cloud Cameras"]],
 ];
+const compatibilityProducts = [
+  ["accessPoint", /access points?|اكسس بوينت/i, ["Access Points & Range Extenders"]],
+  ["motherboard", /motherboards?|لوحه ام|ماذر بورد/i, ["Motherboards"]],
+  ["processor", /processors?|\bcpu\b|معالج|بروسيسور/i, ["Processors (CPU)", "Used Processors"]],
+  ["powerSupply", /power suppl(?:y|ies)|مزود الطاقه|باور سبلاي/i, ["Power Supplies (PSU)", "Power Supply", "Power Adapter"]],
+  ["sfpModule", /\bsfp(?:\+)? modules?\b|وحده sfp/i, ["Fiber Optics & Media Converters"]],
+  ["indoorStation", /indoor stations?|شاشه انتر ?كم/i, ["Video Intercom"]],
+];
+
 const brands = [
   ["Hikvision", /\bhikvis(?:ion|on)\b|ه[اي]يك ?فيجن|هيك ?فيجن/i],
   ["Dahua", /\bdahua\b|داهوا|دهوا/i],
@@ -109,10 +118,14 @@ const priceNumber = "(\\d[\\d,٬]*(?:\\.\\d+)?)(?:\\s*(الف|k))?";
 const amount = (n, thousands) => Number(n.replace(/[,٬]/g, "")) * (thousands ? 1000 : 1);
 const exactRx = (value) => new RegExp("^" + value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$", "i");
 
-export function understandCatalogueQuery(raw) {
+export function understandCatalogueQuery(raw, { leadingProduct = false } = {}) {
   const query = foldShoppingQuery(raw);
   const subject = query.split(/\b(?:compatible with|works with)\b|مناسب\s*(?:مع|ل)|يتوافق\s*مع/i, 1)[0];
-  const product = products.find(([, term]) => term.test(subject)) ?? products.find(([, term]) => term.test(query));
+  const inventory = leadingProduct ? [...compatibilityProducts, ...products] : products;
+  const inSubject = inventory.filter(([, term]) => term.test(subject));
+  const multiwordType = /access control door lock|كاميرا.{0,12}مراقبه/i.test(subject);
+  if (leadingProduct && !multiwordType) inSubject.sort((a, b) => subject.search(a[1]) - subject.search(b[1]));
+  const product = inSubject[0] ?? inventory.find(([, term]) => term.test(query));
   if (!product) return null;
   const [category, , defaultCategories] = product;
   const usageRules = usages[category] ?? [];
@@ -138,7 +151,12 @@ export function understandCatalogueQuery(raw) {
   const explicitSku = hard.match(/\bsku\s*[:#]?\s+([a-z\d][\w./-]*)/i)?.[1];
   const fitting = /\b(?:compatible with|works with|for)\b|(?:مناسب|تشتغل|يشتغل|يتوافق)\s*(?:مع|ل)|يشغل/i.test(hard);
   const cameraCount = Number(hard.match(/(\d+)\s*(?:poe\s+)?(?:كامير\S*|cameras?\b)/i)?.[1]) || undefined;
+  const explicitFit = /\b(?:compatible with|works with)\b|(?:مناسب|تشتغل|يشتغل|يتوافق)\s*(?:مع|ل)/i.test(hard);
+  const physicalCompatibility = leadingProduct && explicitFit && [
+    "camera", "router", "accessPoint", "motherboard", "processor", "powerSupply", "sfpModule", "intercom", "indoorStation",
+  ].includes(category);
   const compatibility = (
+    physicalCompatibility ||
     category === "switch" && cameraCount ||
     category === "recorder" && /cameras?|كامير/i.test(hard) && (fitting || /\d\s*(?:mp|ميجا)/i.test(hard)) ||
     ["storage", "lens", "memory", "lock", "accessControl"].includes(category) &&

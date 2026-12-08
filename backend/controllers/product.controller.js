@@ -1,3 +1,6 @@
+import { catalogueAliasPlan } from "./catalogueAlias.controller.js";
+import { knowledgeEnabled } from "../utils/catalogueKnowledge.js";
+import { classifyCatalogueCandidates, parseTechnicalFilter, partialIdentityIds, rankBilingualTitle, understandCatalogueV3, v3SearchPlan } from "../utils/catalogueV3.js";
 import { advancedSearchEnabled, exactCatalogueIds, exactIdentifier } from "../utils/catalogueIdentity.js";
 import { understoodSearchPlan, understandCatalogueQuery } from "../utils/catalogueUnderstanding.js";
 import { catalogueFacets } from "../utils/catalogueFacets.js";
@@ -65,7 +68,9 @@ const buildSearchFilter = async (raw, { managed = false, hybrid = false, timing 
   filtersDone?.();
   const candidates = hybrid ? await indexedCandidates(raw, search, [departments, brands], timing) : [];
   const rankingDone = timing?.start("rank_plan");
-  const plan = { ...mergeIndexedCatalogue(clauses, catalogueRank(search), candidates), maxPrice: search.maxPrice };
+  const lexicalRank = catalogueRank(search);
+  const rank = !managed && knowledgeEnabled() ? rankBilingualTitle(raw, lexicalRank) : lexicalRank;
+  const plan = { ...mergeIndexedCatalogue(clauses, rank, candidates), maxPrice: search.maxPrice };
   rankingDone?.();
   return plan;
 };
@@ -79,15 +84,23 @@ const advancedPublicPlan = async (raw, deleted, { autocomplete = false, timing }
   const identifier = exactIdentifier(raw);
   if (identifier) {
     const done = timing?.start("mongo_identity");
-    const ids = await exactCatalogueIds(Product, identifier, publicSearchScope(deleted));
+    let ids = await exactCatalogueIds(Product, identifier, publicSearchScope(deleted));
+    if (!ids.length && knowledgeEnabled() && identifier.type !== "sku") {
+      ids = await partialIdentityIds(Product, identifier.token, publicSearchScope(deleted), { exact: true });
+    }
     done?.();
     if (ids?.length || (identifier.type && ids)) {
       return { clauses: [{ _id: { $in: ids } }], rank: null, exact: identifier.type ?? "identifier" };
     }
   }
-  if (autocomplete) return null;
-  const understood = understandCatalogueQuery(raw);
-  if (!understood) return null;
+  if (autocomplete) {
+    const ids = knowledgeEnabled() ? await partialIdentityIds(Product, raw, publicSearchScope(deleted)) : [];
+    return ids.length ? { clauses: [{ _id: { $in: ids } }], rank: null } : null;
+  }
+  const v3 = knowledgeEnabled();
+  const understood = v3 ? understandCatalogueV3(raw) : understandCatalogueQuery(raw);
+  if (understood?.responseOnly) return v3SearchPlan(understood);
+  if (!understood) return v3 ? catalogueAliasPlan(raw) : null;
   if (!understood.compatibility) {
     const text = String(raw).trim();
     const fullTitle = !Object.keys(understood.specs).length || text.split(/\s+/u).length >= 7
@@ -109,7 +122,8 @@ const advancedPublicPlan = async (raw, deleted, { autocomplete = false, timing }
       };
     }
   }
-  return understoodSearchPlan(understood, ...await loadSearchVocabulary());
+  const vocabulary = await loadSearchVocabulary();
+  return v3 ? v3SearchPlan(understood, ...vocabulary) : understoodSearchPlan(understood, ...vocabulary);
 };
 
 const normalizeBulkPricing = (bulkPricing = []) => {
@@ -266,8 +280,8 @@ export const getAllProducts = controllerWrapper(
   async (req, res) => {
     const { page = 1, limit = 20, search, ...filters } = req.query;
     const filter = {};
-    const searchPlan = await buildSearchFilter(search, { managed: Boolean(req.user) });
-    if (searchPlan?.clauses.length) filter.$and = searchPlan.clauses;
+    let searchPlan = await buildSearchFilter(search, { managed: Boolean(req.user) });
+    if (searchPlan?.clauses.length) filter.$and = [...searchPlan.clauses];
     // Searching by name reaches the unpublished section; browsing does not.
     if (searchPlan) filter.audience = ANY_AUDIENCE;
 
@@ -393,6 +407,18 @@ export const getAllProducts = controllerWrapper(
       }
       (filter.$and ??= []).push(qualityChecks[filters.dataQuality]);
     }
+    const identifier = search && knowledgeEnabled() ? exactIdentifier(search) : null;
+    if (identifier) {
+      const { $and: lexical = [], ...scope } = filter;
+      const searchClauseCount = searchPlan?.clauses.length ?? 0;
+      const preserved = lexical.slice(searchClauseCount);
+      if (!req.user) Object.assign(scope, publicSearchScope(false));
+      const ids = await exactCatalogueIds(Product, identifier, { ...scope, $and: preserved });
+      if (ids.length || identifier.type) {
+        searchPlan = { clauses: [{ _id: { $in: ids } }], rank: null };
+        filter.$and = [...searchPlan.clauses, ...preserved];
+      }
+    }
     if (filters.minPrice || filters.maxPrice || searchPlan?.maxPrice !== undefined) {
       filter.price = {};
       if (filters.minPrice) filter.price.$gte = Number(filters.minPrice);
@@ -496,7 +522,7 @@ export const getSearchSuggestions = controllerWrapper(
       Brand.find({ ...orNameFilter, isActive: true, deleted: { $ne: true } }).select("name nameAr slug logo").limit(4).lean(),
       // Products are findable while their section is unpublished; the section
       // itself is not something to suggest browsing into.
-      Category.find({ ...orNameFilter, isActive: true }).select("name nameAr slug").limit(4).lean(),
+      Category.find({ ...orNameFilter, isActive: true, deleted: { $ne: true } }).select("name nameAr slug").limit(4).lean(),
     ]);
 
     // Slim products to a single image so the dropdown payload stays small.
@@ -769,7 +795,7 @@ export const getStorefrontProducts = controllerWrapper(
     const parseDone = timing.start("parse");
     const {
       page = 1, limit = 20, search, category, brand,
-      minPrice, maxPrice, rating, sortBy, inStock, onSale, featured,
+      minPrice, maxPrice, rating, sortBy, inStock, onSale, featured, technical,
     } = req.query;
     parseDone();
 
@@ -829,7 +855,8 @@ export const getStorefrontProducts = controllerWrapper(
       }
       if (searchPlan?.maxPrice !== undefined) {
         query.price.$gt = 0;
-        query.price.$lte = Math.min(query.price.$lte ?? Infinity, searchPlan.maxPrice);
+        if (searchPlan.maxPriceExclusive) query.price.$lt = searchPlan.maxPrice;
+        else query.price.$lte = Math.min(query.price.$lte ?? Infinity, searchPlan.maxPrice);
       }
     }
 
@@ -854,9 +881,40 @@ export const getStorefrontProducts = controllerWrapper(
       .sort(sortOption);
 
     const castFilter = mongooseQuery.cast(Product);
-    const filterForAggregation = castFilter.audience === undefined
+    let filterForAggregation = castFilter.audience === undefined
       ? { ...castFilter, ...HIDE_ELECTRONICS }
       : castFilter;
+    const technicalFilter = parseTechnicalFilter(technical);
+    if (technical && (!searchPlan?.knowledge || !technicalFilter)) {
+      return res.status(400).json({ success: false, message: "Invalid technical filter for this search" });
+    }
+    let knowledge;
+    if (searchPlan?.knowledge) {
+      const knowledgeDone = timing.start("mongo_knowledge");
+      const candidateFilter = filterForAggregation;
+      const classified = await classifyCatalogueCandidates(Product, candidateFilter, { ...searchPlan.knowledge, selected: technicalFilter });
+      const candidates = classified.potential.concat(classified.alternatives).map(row => row.productId);
+      if (candidates.length) {
+        const preview = await paginateProducts({
+          filter: { ...candidateFilter, _id: { $in: candidates } },
+          limit: candidates.length, totalCount: candidates.length,
+        });
+        const dataById = new Map(preview.data.map(row => [String(row._id), row]));
+        const withProduct = rows => rows.flatMap(row => {
+          const product = dataById.get(String(row.productId));
+          return product ? [{ product, missing: row.missing }] : [];
+        });
+        classified.potential = withProduct(classified.potential);
+        classified.alternatives = withProduct(classified.alternatives);
+      }
+      filterForAggregation = { ...candidateFilter, _id: { $in: classified.ids } };
+      mongooseQuery.where({ _id: { $in: classified.ids } });
+      knowledge = {
+        counts: classified.counts, potential: classified.potential, alternatives: classified.alternatives,
+        required: Object.keys(searchPlan.knowledge.requirements), filters: classified.filters,
+      };
+      knowledgeDone();
+    }
     const facetsDone = timing.start("mongo_facets");
     const summary = catalogueFacets(filterForAggregation).finally(facetsDone);
     const totalCount = summary.then(result => result.total);
@@ -878,6 +936,7 @@ export const getStorefrontProducts = controllerWrapper(
       mode: searchPlan.exact ? "identity" : searchPlan.understood.intent,
       interpretation: searchPlan.understood,
       clarification,
+      ...(knowledge ? { knowledge } : {}),
     } : undefined;
     timing.send({ ...result, facets, ...(searchDetails ? { searchDetails } : {}) });
   }

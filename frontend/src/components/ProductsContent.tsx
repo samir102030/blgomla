@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { ExclamationTriangleIcon, MagnifyingGlassIcon } from "@heroicons/react/24/outline";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import ProductFilterSidebar from "./ProductFilterSidebar";
 import AdvertisementBanner from "./AdvertisementBanner";
 import PageHero from "./PageHero";
@@ -22,6 +22,17 @@ const SORT_PARAM: Record<string, string> = {
   relevance: "relevance",
   name: "name_asc",
 };
+
+interface KnowledgeRow {
+    product: { _id: string; slug?: string; name: string; nameAr?: string; price: number };
+    missing: string[];
+}
+
+interface KnowledgeResult {
+  potential: KnowledgeRow[];
+  alternatives: KnowledgeRow[];
+  filters?: { field: string; values: { value: string | number | boolean; count: number }[] }[];
+}
 
 interface FilterState {
   categories: string[];
@@ -99,7 +110,8 @@ const fromQuery = (params: URLSearchParams) => ({
 });
 
 const ProductsContent: React.FC = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const [knowledge, setKnowledge] = useState<KnowledgeResult>();
   const [clarification, setClarification] = useState<string>();
   const [attempt, setAttempt] = useState<ReturnType<typeof recordSearch>>();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -210,6 +222,8 @@ const ProductsContent: React.FC = () => {
     if (filters.categories.length) params.category = filters.categories.join(",");
     if (filters.brands.length) params.brand = filters.brands.join(",");
     if (filters.search.trim()) params.search = filters.search.trim();
+    const technical = new URLSearchParams(query).get("technical");
+    if (technical) params.technical = technical;
     if (filters.minPrice) params.minPrice = filters.minPrice;
     if (filters.maxPrice) params.maxPrice = filters.maxPrice;
     if (filters.rating) params.rating = filters.rating;
@@ -220,6 +234,7 @@ const ProductsContent: React.FC = () => {
     setLoading(true);
     setError(undefined);
     setClarification(undefined);
+    setKnowledge(undefined);
     const startedAt = performance.now();
 
     axiosInstance
@@ -229,6 +244,7 @@ const ProductsContent: React.FC = () => {
         const products = data.data || [];
         setRows(products);
         setClarification(data.searchDetails?.clarification);
+        setKnowledge(data.searchDetails?.knowledge);
         setAttempt(typeof params.search === "string"
           ? recordSearch(params.search, data.total ?? 0, performance.now() - startedAt,
             products.map((product: { _id: string }) => product._id))
@@ -459,6 +475,30 @@ const ProductsContent: React.FC = () => {
               </div>
             </div>
 
+            {knowledge && totalProducts > 0 && !loading && (
+              <h2 className="mb-3 mt-5 text-lg font-semibold">{t("searchKnowledge.verified")}</h2>
+            )}
+            {Boolean(knowledge?.filters?.length) && !loading && (
+              <label className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+                {t("searchKnowledge.filter")}
+                <select className="rounded-md border border-[var(--border)] p-2"
+                  value={searchParams.get("technical") || ""} onChange={event => {
+                    const next = new URLSearchParams(searchParams);
+                    if (event.target.value) next.set("technical", event.target.value);
+                    else next.delete("technical");
+                    setSearchParams(next, { replace: true });
+                  }}>
+                  <option value="">{t("searchKnowledge.allVerified")}</option>
+                  {knowledge?.filters?.map(({ field, values }) => (
+                    <optgroup key={field} label={t(`searchKnowledge.fields.${field}`, { defaultValue: field })}>
+                      {values.map(({ value, count }) => (
+                        <option key={String(value)} value={`${field}:${value}`}>{String(value)} ({count})</option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </label>
+            )}
             {/* Products Grid */}
             <div aria-busy={loading} className={
               viewMode === "grid"
@@ -544,8 +584,43 @@ const ProductsContent: React.FC = () => {
               </div>
             )}
 
+            {!loading && !error && Boolean(knowledge?.potential.length) && (
+              <section className="mt-8 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5" aria-labelledby="potential-search-heading">
+                <h2 id="potential-search-heading" className="text-lg font-semibold">{t("searchKnowledge.potential")}</h2>
+                <p className="mb-4 mt-1 text-sm text-[var(--text-muted)]">{t("searchKnowledge.explanation")}</p>
+                <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {knowledge?.potential.map(({ product, missing }) => (
+                    <li key={product._id} className="rounded-lg border border-[var(--border)] p-3 text-sm">
+                      <Link to={`/product/${product.slug || product._id}`} className="font-semibold hover:underline">
+                        {i18n.language.startsWith("ar") ? product.nameAr || product.name : product.name}
+                      </Link>
+                      <p className="mt-1 text-[var(--text-muted)]">
+                        {t("searchKnowledge.requiresCheck")}{" "}
+                        {[...new Set(missing.map(field => t(`searchKnowledge.fields.${field}`, { defaultValue: t("searchKnowledge.fields.other") })))].join(" · ")}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            {!loading && !error && Boolean(knowledge?.alternatives.length) && (
+              <details className="mt-4 rounded-lg border border-[var(--border)] p-4 text-sm">
+                <summary className="cursor-pointer font-semibold">{t("searchKnowledge.alternatives")}</summary>
+                <ul className="mt-2 space-y-2">
+                  {knowledge?.alternatives.map(({ product, missing }) => (
+                    <li key={product._id}>
+                      <Link to={`/product/${product.slug || product._id}`} className="underline">
+                        {i18n.language.startsWith("ar") ? product.nameAr || product.name : product.name}
+                      </Link>{" · "}
+                      {t("searchKnowledge.differences")}{" "}
+                      {missing.map(field => t(`searchKnowledge.fields.${field}`, { defaultValue: t("searchKnowledge.fields.other") })).join(" · ")}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
             {/* No Products */}
-            {totalProducts === 0 && !loading && (
+            {totalProducts === 0 && !loading && !error && !knowledge?.potential.length && (
               <div className="text-center py-16">
                 <div className="text-6xl mb-4"><MagnifyingGlassIcon className="w-9 h-9" aria-hidden="true" /></div>
                 <h3 className="text-lg font-bold text-[var(--text)] mb-2">
