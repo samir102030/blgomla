@@ -1,5 +1,5 @@
 {
-  "git": { "deploymentEnabled": { "codex/belgmla-rc2": false, "codex/belgmla-rc3": false } },
+  "git": { "deploymentEnabled": { "codex/belgmla-rc2": false, "codex/belgmla-rc3": false, "codex/belgmla-rc4": false } },
   "rewrites": [
     {
       "source": "/api/(.*)",
