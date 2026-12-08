@@ -79,10 +79,11 @@ export class MongoRateLimitStore {
       }
 
       // No live window — either the key is new or the previous window lapsed.
-      // The upsert covers both: it overwrites an expired row in place.
+      // Match only expired windows so a concurrent opener cannot reset a
+      // counter another request already started.
       const opened = await RateLimitHit.findOneAndUpdate(
-        { key: scoped },
-        { $set: { count: 1, expiresAt: resetTime } },
+        { key: scoped, expiresAt: { $lte: new Date(now) } },
+        { $set: { count: 1, expiresAt: resetTime }, $setOnInsert: { key: scoped } },
         { new: true, upsert: true }
       );
       return { totalHits: opened.count, resetTime: opened.expiresAt };
@@ -92,7 +93,7 @@ export class MongoRateLimitStore {
       // just join it.
       if (error.code === 11000) {
         const raced = await RateLimitHit.findOneAndUpdate(
-          { key: scoped },
+          { key: scoped, expiresAt: { $gt: new Date(now) } },
           { $inc: { count: 1 } },
           { new: true }
         );
