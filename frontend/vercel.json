@@ -1,6 +1,8 @@
 {
-  "git": { "deploymentEnabled": { "codex/belgmla-rc2": false, "codex/belgmla-rc3": false } },
+  "git": { "deploymentEnabled": { "codex/belgmla-rc2": false, "codex/belgmla-rc3": false, "codex/belgmla-rc4": false } },
+  "functions": { "api/product-document.js": { "includeFiles": "dist/index.html" } },
   "rewrites": [
+    { "source": "/product/:reference", "destination": "/api/product-document?reference=:reference" },
     {
       "source": "/api/(.*)",
       "has": [{ "type": "host", "value": "(www[.]belgmla[.]com|belgmla[.]com|blgomla[.]vercel[.]app)" }],
@@ -15,7 +17,7 @@
       "source": "/:page(contact|terms|privacy|brands|products|deals|electronics|students|compare|login|forgot-password|verify-email|cart|checkout|wishlist|collections|installations|installation|account|notifications|vendor-registration|vendor-registration-success|dashboard|vendor|system-status)",
       "destination": "/index.html"
     },
-    { "source": "/:section(product|collections|reset-password|order-confirmation)/:id", "destination": "/index.html" },
+    { "source": "/:section(collections|reset-password|order-confirmation)/:id", "destination": "/index.html" },
     { "source": "/:section(electronics|students)/verify/:token", "destination": "/index.html" },
     { "source": "/orders/:id/track", "destination": "/index.html" },
     { "source": "/account/notifications", "destination": "/index.html" },

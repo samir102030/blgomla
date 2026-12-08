@@ -4,6 +4,8 @@ import User from "../models/user.model.js";
 import { PAYMENT_METHODS, isPaymentMethod } from "../config/paymentMethods.js";
 import Store from "../models/store.model.js";
 import mongoose from "mongoose";
+import { setTimeout as delay } from "node:timers/promises";
+import { checkoutAttempt, claimCheckout, mayRetryCheckout, replayCheckout } from "../utils/checkoutAttempts.js";
 import { controllerWrapper } from "../utils/wrappers.js";
 import { reachesAllStores } from "../utils/permissions.js";
 import Notification from "../models/notification.model.js";
@@ -175,10 +177,14 @@ export const createOrder = controllerWrapper(
       });
     }
 
+    const attempt = checkoutAttempt(req.user._id, req.get("Idempotency-Key"), req.body);
+    if (await replayCheckout(attempt, req.user._id, res)) return;
+
     const session = await mongoose.startSession();
-    session.startTransaction();
+    session.startTransaction(attempt ? { writeConcern: { w: "majority" } } : undefined);
 
     try {
+      if (attempt) await claimCheckout(attempt, session);
       // Step 1: Validate stock availability and calculate prices
       let itemsPrice = 0;
       let shippingPrice = 0;
@@ -625,6 +631,7 @@ export const createOrder = controllerWrapper(
 
       // Step 3: Create the order
       const order = new Order({
+        ...(attempt ? { _id: attempt.orderId } : {}),
         user: req.user._id,
         orderItems: validatedItems,
         shippingAddress,
@@ -752,6 +759,7 @@ export const createOrder = controllerWrapper(
         });
       });
 
+      if (attempt) res.set("Cache-Control", "no-store");
       res.status(201).json({
         success: true,
         order: savedOrder,
@@ -810,7 +818,16 @@ export const createOrder = controllerWrapper(
       if (session.inTransaction()) {
         await session.abortTransaction();
       }
-      console.error("Error creating order:", error);
+      if (attempt && mayRetryCheckout(error) && !res.headersSent) {
+        for (const wait of [0, 50, 150, 300, 600]) {
+          if (wait) await delay(wait);
+          if (await replayCheckout(attempt, req.user._id, res)) return;
+        }
+        return res.set({ "Retry-After": "1", "Cache-Control": "no-store" }).status(503).json({
+          success: false, code: "CHECKOUT_RETRY", message: "Retry this checkout using the same key.",
+        });
+      }
+      console.error("Error creating order:", { name: error.name, code: error.code });
 
       if (res.headersSent) {
         return;
@@ -823,7 +840,6 @@ export const createOrder = controllerWrapper(
       res.status(status).json({
         success: false,
         message: status === 500 ? "Failed to create order" : error.message,
-        ...(status === 500 ? { error: error.message } : {}),
       });
     } finally {
       session.endSession();

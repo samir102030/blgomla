@@ -18,6 +18,7 @@ test("sitemap uses the public origin, pages the catalogue and preserves the last
     const page = Number(url.searchParams.get("page"));
     const item = (id, slug) => ({ _id: id, slug, isActive: true, approvalStatus: "approved" });
     let body = invalidTree && url.pathname.endsWith("/categories/tree") ? { surprise: [] } : { data: [] };
+    if (url.pathname.endsWith("/collections")) body = { success: true, collections: [{ _id: "fixture-bundle" }] };
     if (url.pathname.endsWith("/storefront")) {
       visited.push(page);
       if (unavailable && page === 2) {
@@ -52,6 +53,7 @@ test("sitemap uses the public origin, pages the catalogue and preserves the last
     const xml = await readFile(join(dir, "sitemap.xml"), "utf8");
     assert.match(xml, /https:\/\/www\.belgmla\.com\/product\/camera-one/);
     assert.match(xml, /https:\/\/www\.belgmla\.com\/product\/camera%26two/);
+    assert.match(xml, /https:\/\/www\.belgmla\.com\/collections\/fixture-bundle/);
     assert.doesNotMatch(xml, /hidden|vercel\.app/);
     assert.match(await readFile(join(dir, "robots.txt"), "utf8"), /Sitemap: https:\/\/www\.belgmla\.com\/sitemap\.xml/);
     assert.equal(await run("https://example.invalid"), 1);

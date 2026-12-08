@@ -18,7 +18,9 @@ export const optionalAuth = async (req, _res, next) => {
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     const user = await User.findById(decoded.userId).select("-password");
-    if (user && user.active !== false && !user.deleted) req.user = user;
+    if (user && user.active !== false && !user.deleted && (decoded.tokenVersion ?? 0) === (user.tokenVersion ?? 0)) {
+      req.user = user;
+    }
   } catch {
     // An expired or forged token means the same thing here as no token at
     // all: the visitor simply does not get the answers that need an account.

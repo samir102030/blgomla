@@ -1,4 +1,5 @@
 import express from "express";
+import { optionalAuth } from "../middleware/optionalAuth.middleware.js";
 import { protectRoute, requirePermission } from "../middleware/auth.middleware.js";
 import {
   createQuotation,
@@ -12,17 +13,8 @@ import {
 
 const router = express.Router();
 
-// Public: create quotation (anyone can request a quote)
-// Auth is optional — if logged in, user ID is attached
-router.post("/", async (req, res, next) => {
-  // Try to attach user if auth header present, but don't block
-  try {
-    await new Promise((resolve) => protectRoute(req, res, resolve));
-  } catch {
-    // No auth, continue as guest
-  }
-  createQuotation(req, res, next);
-});
+// Guests can request a quotation. Attach a valid signed-in account when present.
+router.post("/", optionalAuth, createQuotation);
 
 // Admin routes
 router.get("/", protectRoute, requirePermission("quotations.view"), listQuotations);

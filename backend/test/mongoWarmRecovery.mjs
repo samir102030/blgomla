@@ -92,6 +92,17 @@ try {
   ]);
   await probe("legacy health alias recovers", "/api/v1/health", 200);
   results.push({ label: "same connection, persisted pre-outage write, and one acknowledged post-outage write", status: "passed" });
+  const writes = Array.from({ length: 10 }, (_, i) => collection.updateOne(
+    { _id: `operation-${i}` }, { $setOnInsert: { count: 1 } }, { upsert: true },
+  ));
+  const reads = Array.from({ length: 8 }, () => collection.findOne({ _id: "before" }));
+  const verified = await Promise.all([...reads, ...writes]);
+  assert(verified.slice(0, reads.length).every(row => row?.count === 1));
+  await Promise.all(Array.from({ length: 10 }, (_, i) => collection.updateOne(
+    { _id: `operation-${i}` }, { $setOnInsert: { count: 1 } }, { upsert: true },
+  )));
+  assert.equal(await collection.countDocuments({ count: 1 }), 12);
+  results.push({ label: "eight concurrent reads and ten writes recovered, and replay did not duplicate any writes", status: "passed" });
   await mongoose.connection.dropDatabase();
 } finally {
   console.log(JSON.stringify(results));

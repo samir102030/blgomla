@@ -133,13 +133,21 @@ export const registerVendor = controllerWrapper(
         });
       }
 
-      if (!termsAccepted || !privacyPolicyAccepted) {
+      if (![true, "true"].includes(termsAccepted) || ![true, "true"].includes(privacyPolicyAccepted)) {
         await session.abortTransaction();
         session.endSession();
         return res.status(400).json({
           success: false,
           message: "Terms and privacy policy must be accepted",
         });
+      }
+
+      const digits = String(phone).trim().replace(/[\s()-]/g, "");
+      const accountPhone = /^01\d{9}$/.test(digits) ? `+20${digits.slice(1)}` : digits;
+      if (!/^\+201\d{9}$/.test(accountPhone)) {
+        await session.abortTransaction();
+        session.endSession();
+        return res.status(400).json({ success: false, message: "Enter a valid Egyptian mobile number" });
       }
 
       // Validate dates (avoid creating invalid Date objects)
@@ -203,7 +211,7 @@ export const registerVendor = controllerWrapper(
         email: accountEmail,
         password: password,
         name: contactPersonName,
-        phoneNumber: phone,
+        phoneNumber: accountPhone,
         role: "store",
         isVerified: false,
         active: false,

@@ -3,12 +3,20 @@ import { axiosInstance } from "../lib/axios";
 import type { Order } from "../types/order.type";
 // import type { Order } from "../types/order.type";
 
+export type CheckoutData = Pick<Order, "shippingAddress" | "paymentMethod"> & {
+  store: string;
+  orderItems?: { product: string; quantity: number }[];
+  collectionItems?: { collection: string; quantity: number; installation: boolean }[];
+  couponCode?: string;
+  pointsToRedeem: number;
+};
+
 interface OrderStore {
   orders: Order[];
   order?: Order;
   loading: boolean;
   error?: string;
-  createOrder: (data: Partial<Order>) => Promise<Order | undefined>;
+  createOrder: (data: CheckoutData, key: string) => Promise<{ order: Order; replayed?: boolean }>;
   fetchOrders: (params?: Record<string, any>) => Promise<void>;
   fetchOrderById: (id: string) => Promise<void>;
   fetchUserOrders: (userId?: string) => Promise<void>;
@@ -25,20 +33,22 @@ export const useOrderStore = create<OrderStore>((set) => ({
   loading: false,
   error: undefined,
 
-  createOrder: async (data) => {
+  createOrder: async (data, key) => {
     set({ loading: true, error: undefined });
     try {
-      const res = await axiosInstance.post<{ success: boolean; order: Order }>(
+      const res = await axiosInstance.post<{ success: boolean; order: Order; replayed?: boolean }>(
         "/orders",
-        data
+        data,
+        { headers: { "Idempotency-Key": key } }
       );
       set({ order: res.data.order, loading: false });
-      return res.data.order;
+      return res.data;
     } catch (error: any) {
       set({
         error: error?.response?.data?.message || error.message,
         loading: false,
       });
+      throw error;
     }
   },
 
