@@ -1,13 +1,14 @@
 import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
 import InboxMember from "../models/inboxMember.model.js";
 import bcrypt from "bcryptjs";
+import { inboxOrigin } from "../utils/inboxOrigin.js";
 import jwt from "jsonwebtoken";
 import { rateLimit } from "express-rate-limit";
 import { MongoRateLimitStore } from "../utils/rateLimitStore.js";
 
 const cookieName = "__Secure-belgomla-inbox";
 const cookiePath = "/api/social-inbox";
-const inboxOrigin = "https://inbox.belgmla.com";
+
 const sessionMs = 8 * 60 * 60 * 1000;
 const cookieOptions = { httpOnly: true, secure: true, sameSite: "strict", path: cookiePath };
 const claimOptions = { algorithm: "HS256", audience: "belgomla-inbox", issuer: "belgomla-inbox" };
@@ -34,7 +35,7 @@ const limitAttempts = (prefix) => rateLimit({
 });
 
 export const rejectForeignInboxWrites = (req, res, next) => {
-  if (!["GET", "HEAD", "OPTIONS"].includes(req.method) && req.get("origin") !== inboxOrigin) {
+  if (!["GET", "HEAD", "OPTIONS"].includes(req.method) && req.get("origin") !== inboxOrigin()) {
     return res.status(403).json({ code: "INVALID_ORIGIN" });
   }
   next();
@@ -122,7 +123,7 @@ export const inviteMember = async (req, res, next) => {
     await InboxMember.updateOne({ email, passwordHash: { $exists: false } }, {
       $set: { inviteHash: digest(token), inviteExpiresAt: new Date(Date.now() + 86400000) },
     }, { upsert: true });
-    res.status(201).json({ url: inboxOrigin + "/#invite=" + token });
+    res.status(201).json({ url: inboxOrigin() + "/#invite=" + token });
   } catch (error) {
     if (error.code === 11000) return res.status(409).json({ code: "MEMBER_EXISTS" });
     next(error);

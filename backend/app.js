@@ -15,6 +15,7 @@ import { trackVisitor } from "./middleware/analytics.middleware.js";
 import { comingSoonGate } from "./middleware/comingSoon.middleware.js";
 import { captureException } from "./utils/sentry.js";
 import { MongoRateLimitStore } from "./utils/rateLimitStore.js";
+import { inboxOrigin } from "./utils/inboxOrigin.js";
 import { initSentry } from "./utils/sentry.js";
 
 dotenv.config();
@@ -128,7 +129,7 @@ const isOriginAllowed = (origin) => {
 app.use(
   cors((req, callback) => {
     const origin = req.get("origin");
-    const fromInbox = !isolatedDeployment && origin === "https://inbox.belgmla.com";
+    const fromInbox = origin && origin === inboxOrigin();
     if (origin && !isOriginAllowed(origin) && !(fromInbox && /^\/api\/social-inbox(?:\/|$)/.test(req.path))) {
       return callback(Object.assign(new Error("Not allowed by CORS"), { status: 403 }));
     }
@@ -136,7 +137,7 @@ app.use(
       origin: true,
       credentials: true,
       methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-      allowedHeaders: ["Content-Type", "Authorization"],
+      allowedHeaders: ["Content-Type", "Authorization", "Idempotency-Key"],
     });
   }),
 );
