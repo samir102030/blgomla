@@ -479,8 +479,18 @@ const ProductsContent: React.FC = () => {
               </div>
             </div>
 
-            {!loading && spellingMatch && totalProducts > 0 && (
-              <p className="mb-3 text-sm text-[var(--text-muted)]">{t("searchKnowledge.spelling")}</p>
+            {!loading && spellingMatch && rows[0]?.name && (
+              <p className="mb-3 text-sm text-[var(--text-muted)]" aria-live="polite">
+                {t("searchKnowledge.spelling")}{" "}
+                <button type="button" className="font-medium underline" onClick={() => {
+                  const next = new URLSearchParams(searchParams);
+                  next.set("search", rows[0].name);
+                  next.delete("page");
+                  setSearchParams(next);
+                }}>
+                  <bdi>{rows[0].name}</bdi>
+                </button>
+              </p>
             )}
             {knowledge?.totals && knowledge.displayed && !loading && (
               <p className="mb-3 rounded-lg bg-[var(--surface-2)] p-2 text-sm text-[var(--text-muted)]" aria-live="polite">
