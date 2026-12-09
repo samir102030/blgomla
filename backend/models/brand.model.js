@@ -86,7 +86,7 @@ brandSchema.index({ isActive: 1, deleted: 1 });
 brandSchema.index({ sortOrder: 1, name: 1 });
 
 // ── Slug auto-generation ──
-brandSchema.pre("save", function (next) {
+brandSchema.pre("save", function () {
   if (this.isModified("name")) {
     this.slug = this.name
       .toLowerCase()
@@ -94,7 +94,6 @@ brandSchema.pre("save", function (next) {
       .replace(/-+/g, "-")
       .replace(/^-|-$/g, "");
   }
-  next();
 });
 
 const Brand = mongoose.model("Brand", brandSchema);

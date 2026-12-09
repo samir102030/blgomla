@@ -254,33 +254,18 @@ userSchema.set("toJSON", { transform: withoutSecrets });
 userSchema.set("toObject", { transform: withoutSecrets });
 
 // Pre-save hook to lowercase email and hash password before saving to database
-userSchema.pre("save", async function (next) {
-  if (this.isModified("email")) {
-    this.email = this.email.toLowerCase();
-  }
-
-  if (!this.isModified("password")) return next();
-
-  try {
-    const salt = await bcrypt.genSalt(10);
-    this.password = await bcrypt.hash(this.password, salt);
-    next();
-  } catch (error) {
-    console.error("Error hashing password:", error);
-    next(error);
-  }
+userSchema.pre("save", async function () {
+  if (this.isModified("email")) this.email = this.email.toLowerCase();
+  if (this.isModified("password")) this.password = await bcrypt.hash(this.password, 10);
 });
 
-// Stamp cart-activity time and restart the recovery sequence whenever the cart
-// changes. Separate hook so the password hook's early-return can't skip it.
-userSchema.pre("save", function (next) {
+// Restart the recovery sequence whenever cart contents change.
+userSchema.pre("save", function () {
   if (this.isModified("cart")) {
     const hasItems = Array.isArray(this.cart) && this.cart.length > 0;
     this.cartUpdatedAt = hasItems ? new Date() : null;
-    // Fresh activity means any in-flight recovery sequence starts over.
     this.cartRecovery = { stage: 0, lastSentAt: null };
   }
-  next();
 });
 
 userSchema.methods.generateVerificationToken = function () {

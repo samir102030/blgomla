@@ -116,14 +116,13 @@ socialThreadSchema.index({ channel: 1, updatedAt: -1, _id: -1 });
 const HISTORY_LIMIT = 40;
 const SEEN_LIMIT = 50;
 
-socialThreadSchema.pre("save", function (next) {
+socialThreadSchema.pre("save", function () {
   if (this.history.length > HISTORY_LIMIT) {
     this.history = this.history.slice(-HISTORY_LIMIT);
   }
   if (this.seenMessageIds.length > SEEN_LIMIT) {
     this.seenMessageIds = this.seenMessageIds.slice(-SEEN_LIMIT);
   }
-  next();
 });
 
 /** The shape `supportBrain.answer()` wants for its `history` argument. */
