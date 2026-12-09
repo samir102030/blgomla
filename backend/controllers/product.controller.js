@@ -1,7 +1,8 @@
 import { catalogueAliasPlan } from "./catalogueAlias.controller.js";
 import { knowledgeEnabled, KNOWLEDGE_COLLECTION } from "../utils/catalogueKnowledge.js";
 import { catalogueComponentQuery, catalogueDiscovery } from "../utils/catalogueDiscovery.js";
-import { findCatalogueTitles } from "../utils/catalogueTitleIndex.js";
+import { findCatalogueTitles, findTitlePrefixes } from "../utils/catalogueTitleIndex.js";
+import { deviceExclusion } from "../utils/catalogueProductType.js";
 import { classifyCatalogueCandidates, parseTechnicalFilter, partialIdentityIds, rankBilingualTitle, understandCatalogueV3, v3SearchPlan } from "../utils/catalogueV3.js";
 import { advancedSearchEnabled, exactCatalogueIds, exactIdentifier } from "../utils/catalogueIdentity.js";
 import { understoodSearchPlan, understandCatalogueQuery } from "../utils/catalogueUnderstanding.js";
@@ -83,6 +84,7 @@ const publicSearchScope = (deleted) => ({
 
 const advancedPublicPlan = async (raw, deleted, { autocomplete = false, timing } = {}) => {
   if (!raw || !advancedSearchEnabled()) return null;
+  const v5 = process.env.CATALOGUE_SEARCH_V5 === "true";
   const identifier = exactIdentifier(raw);
   if (identifier) {
     const done = timing?.start("mongo_identity");
@@ -97,13 +99,38 @@ const advancedPublicPlan = async (raw, deleted, { autocomplete = false, timing }
   }
   if (autocomplete) {
     const ids = knowledgeEnabled() ? await partialIdentityIds(Product, raw, publicSearchScope(deleted)) : [];
-    return ids.length ? { clauses: [{ _id: { $in: ids } }], rank: null } : null;
+    if (ids.length) return { clauses: [{ _id: { $in: ids } }], rank: null };
+    if (v5) {
+      const started = timing?.start("mongo_prefix");
+      const prefix = await findTitlePrefixes(Product, KNOWLEDGE_COLLECTION, raw, publicSearchScope(deleted));
+      started?.();
+      return { clauses: [{ _id: { $in: prefix } }], rank: null };
+    }
+    return null;
   }
   const v3 = knowledgeEnabled();
   const v4 = process.env.CATALOGUE_SEARCH_V4 === "true";
   if (v4) {
+    const started = timing?.start("mongo_title");
+    if (v5) {
+      const label = String(raw).trim();
+      const literal = await Product.find({
+        ...publicSearchScope(deleted), $or: [{ name: label }, { nameAr: label }],
+      }).select("_id").limit(61).lean();
+      if (literal.length && literal.length <= 60) {
+        started?.();
+        return { clauses: [{ _id: { $in: literal.map(row => row._id) } }], rank: null, exact: "title" };
+      }
+    }
     const titles = await findCatalogueTitles(Product, KNOWLEDGE_COLLECTION, raw, publicSearchScope(deleted));
+    started?.();
     if (titles.length) return { clauses: [{ _id: { $in: titles } }], rank: null, exact: "title" };
+    if (v5 && !/(?:^|\s)(?:عايز|محتاج|عاوز|i need|i want|compatible with|متوافق)(?:\s|$)/iu.test(raw)) {
+      const startTypo = timing?.start("mongo_typo");
+      const corrected = await findCatalogueTitles(Product, KNOWLEDGE_COLLECTION, raw, publicSearchScope(deleted), { fuzzy: true });
+      startTypo?.();
+      if (corrected.length) return { clauses: [{ _id: { $in: corrected } }], rank: null, exact: "spelling" };
+    }
   }
   const technicalModel = v4 && /\d\s*(?:poe|ports?|mp|gb|watts?|ميجا|وات|منافذ)/iu.test(raw)
     ? String(raw).match(/\b[a-z]{2,12}-[a-z0-9][a-z0-9./-]*\d[a-z0-9./-]*\b/i)?.[0]
@@ -112,6 +139,8 @@ const advancedPublicPlan = async (raw, deleted, { autocomplete = false, timing }
   if (understood?.responseOnly) return v3SearchPlan(understood);
   if (v4) {
     const [categories] = await loadSearchVocabulary();
+    const discovery = v5 && catalogueDiscovery(raw, categories);
+    if (discovery && !understood?.compatibility) return discovery;
     if (!understood?.compatibility && !Object.keys(understood?.specs ?? {}).length) {
       const discovery = catalogueDiscovery(raw, categories) ?? catalogueComponentQuery(raw, categories);
       if (discovery) return discovery;
@@ -124,7 +153,7 @@ const advancedPublicPlan = async (raw, deleted, { autocomplete = false, timing }
           clarification: explicit ? "verifiedSpecs" : "targetModel",
         };
       }
-      const corrected = await findCatalogueTitles(Product, KNOWLEDGE_COLLECTION, raw, publicSearchScope(deleted), { fuzzy: true });
+      const corrected = v5 ? [] : await findCatalogueTitles(Product, KNOWLEDGE_COLLECTION, raw, publicSearchScope(deleted), { fuzzy: true });
       if (corrected.length === 1) return { clauses: [{ _id: corrected[0] }], rank: null, exact: "spelling" };
     }
   }
@@ -151,12 +180,19 @@ const advancedPublicPlan = async (raw, deleted, { autocomplete = false, timing }
     }
   }
   const vocabulary = await loadSearchVocabulary();
+  if (v5 && understood.category === "laptop" && /للجيمز|للجيمينج|\bgaming laptop\b/iu.test(raw)) {
+    understood.categories = ["Gaming Laptops", "Used Laptops"];
+    understood.preferredCategory = "Gaming Laptops";
+  }
   const plan = v3 ? v3SearchPlan(understood, ...vocabulary) : understoodSearchPlan(understood, ...vocabulary);
   if (technicalModel && plan.knowledge && !understood.compatibility) {
     const identifier = exactIdentifier(`model ${technicalModel}`);
     const scope = publicSearchScope(deleted);
     const exact = identifier ? await exactCatalogueIds(Product, identifier, scope) : [];
     const reviewed = await partialIdentityIds(Product, technicalModel, scope, { exact: true });
+    if (v5 && understood.model && exactIdentifier(`model ${understood.model}`)?.key === identifier?.key) {
+      plan.clauses = plan.clauses.filter(clause => !Object.hasOwn(clause, "searchModels"));
+    }
     plan.clauses.push({ _id: { $in: [...exact, ...reviewed] } });
   }
   return plan;
@@ -853,6 +889,15 @@ export const getStorefrontProducts = controllerWrapper(
       ?? await buildSearchFilter(search, { hybrid: !sortBy || sortBy === "relevance", timing });
     const effectiveSort = sortBy && sortBy !== "relevance" ? sortBy : searchPlan?.sort ?? sortBy;
     if (searchPlan?.clauses.length) query.$and = searchPlan.clauses;
+    if (process.env.CATALOGUE_SEARCH_V5 === "true" && search && !searchPlan?.exact) {
+      const family = searchPlan?.understood?.category ?? "";
+      const normalized = String(family).toLowerCase();
+      const device = /laptop/.test(normalized) ? "laptop" : /camera/.test(normalized) ? "camera"
+        : /printer/.test(normalized) ? "printer" : /router/.test(normalized) ? "router"
+          : /recorder/.test(normalized) ? "recorder" : null;
+      const exclusion = deviceExclusion(search, device);
+      if (exclusion) query.$and = [...(query.$and ?? []), exclusion];
+    }
     if (searchPlan) query.audience = ANY_AUDIENCE;
     // A category selected from the menu may be a branch rather than a leaf, and
     // products hang off the leaves. Matching the subtree is what makes clicking

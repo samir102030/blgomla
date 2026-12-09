@@ -1,3 +1,4 @@
+import { catalogueProductType } from "./catalogueProductType.js";
 import { titleIndex } from "./catalogueTitleIndex.js";
 import { catalogueAttributeSchema, componentClaims } from "./catalogueUnits.js";
 import { identityKey, modelValues } from "./catalogueIdentity.js";
@@ -128,6 +129,7 @@ export function buildKnowledgeDocument(product, reviews, checkedAt) {
     _id: product._id,
     binding: bindingFor(product),
     ...titleIndex(product),
+    productType: catalogueProductType(product),
     attributeSchema: catalogueAttributeSchema(product.categoryName),
     modelKey: reviews.length ? identityKey(reviews[0].model) : undefined,
     catalogue: {
