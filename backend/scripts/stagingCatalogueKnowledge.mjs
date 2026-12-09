@@ -9,10 +9,14 @@ if (uri.protocol !== "mongodb:" || uri.hostname !== "127.0.0.1" || uri.username 
   throw new Error("A dedicated local belgmla_staging_* database is required");
 }
 
-const filename = process.argv[2];
+const filenames = process.argv.slice(2);
 const maxBatches = Number(process.env.BELGMLA_KNOWLEDGE_MAX_BATCHES ?? Infinity);
 if (!(maxBatches > 0)) throw new Error("Max batches must be positive");
-const reviews = filename ? JSON.parse(await readFile(filename, "utf8")) : [];
+const reviews = (await Promise.all(filenames.map(async filename => {
+  const entries = JSON.parse(await readFile(filename, "utf8"));
+  if (!Array.isArray(entries)) throw new Error("A reviews file must contain an array");
+  return entries;
+}))).flat();
 for (const review of reviews) {
   if (!/^[a-f0-9]{24}$/.test(review.productId) || typeof review.sku !== "string" || !review.specs || typeof review.specs !== "object") {
     throw new Error("Every review requires a product ID, exact SKU and specs");

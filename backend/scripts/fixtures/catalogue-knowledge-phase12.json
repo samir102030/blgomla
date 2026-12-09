@@ -1,0 +1,27 @@
+[
+  {
+    "productId": "6a84db6b02763402bfcacd1a",
+    "sku": "DXL-MSWJPH2S-B0ACF7",
+    "model": "DGS-1008A",
+    "url": "https://www.dlink.com/en/products/dgs-1008a-8-port-gigabit-easy-desktop-switch",
+    "type": "manufacturer",
+    "checkedAt": "2026-12-09",
+    "locator": "Product overview and Specifications: eight Gigabit Ethernet ports.",
+    "specs": {
+      "ports": 8
+    }
+  },
+  {
+    "productId": "6a84db5a02763402bfca188e",
+    "sku": "TPX-MSWJPV1T-B163D2",
+    "model": "Archer AX12",
+    "url": "https://www.tp-link.com/en/home-networking/wifi-router/archer-ax12/",
+    "type": "manufacturer",
+    "checkedAt": "2026-12-09",
+    "locator": "Specifications, Wireless: Wi-Fi 6 / IEEE 802.11ax. This claim applies to the listed router SKU; a separately described access-point offer was not linked.",
+    "specs": {
+      "wifi": true,
+      "wifiStandard": "802.11ax"
+    }
+  }
+]
