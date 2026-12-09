@@ -907,7 +907,8 @@ export const getStorefrontProducts = controllerWrapper(
       const normalized = String(family).toLowerCase();
       const device = /laptop/.test(normalized) ? "laptop" : /camera/.test(normalized) ? "camera"
         : /printer/.test(normalized) ? "printer" : /router/.test(normalized) ? "router"
-          : /recorder/.test(normalized) ? "recorder" : null;
+          : /recorder/.test(normalized) ? "recorder"
+            : process.env.CATALOGUE_SEARCH_V6 === "true" && /access point/.test(normalized) ? "accessPoint" : null;
       const exclusion = deviceExclusion(search, device);
       if (exclusion) query.$and = [...(query.$and ?? []), exclusion];
     }

@@ -45,4 +45,7 @@ test("explicit spare parts are excluded without disqualifying device specificati
   assert.equal(catalogueProductType({ name: "NVR with HDD support" }).role, null);
   assert.ok(deviceExclusion("gaming laptop under 15000", "laptop").$nor.length);
   assert.equal(deviceExclusion("replacement housing", "laptop"), null);
+  assert.ok(deviceExclusion("عايز access point", "accessPoint").$nor.length);
+  assert.equal(deviceExclusion("access point or range extender", "accessPoint"), null);
+  assert.equal(deviceExclusion("Access Points & Range Extenders", "accessPoint"), null);
 });
