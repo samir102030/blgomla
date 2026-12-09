@@ -27,7 +27,14 @@ export function catalogueProductType(product) {
 }
 
 const accessoryIntent = /\b(?:replacement|parts?|accessor(?:y|ies)|charger|adapter|housing|mount|cartridge|toner)\b|قطعه غيار|قطع غيار|حامل|جراب|خرطوشه/iu;
+const explicitAccessPoint = /\baccess points?\b|اكسس بوينت|أكسس بوينت|نقط[هة] وصول/iu;
+const rangeExtender = /\b(?:range extenders?|wi[ -]?fi extenders?|wireless repeaters?)\b|مقوي (?:شبكه|واي فاي)/iu;
 export function deviceExclusion(raw, family) {
+  if (family === "accessPoint" && !/\b(?:extenders?|repeaters?)\b|مقوي/iu.test(raw)) {
+    if (!explicitAccessPoint.test(raw)) return null;
+    return { $nor: [{ $and: [{ $or: [{ name: rangeExtender }, { nameAr: rangeExtender }] },
+      { $nor: [{ name: explicitAccessPoint }, { nameAr: explicitAccessPoint }] }] }] };
+  }
   if (accessoryIntent.test(raw) || !Object.hasOwn(typeAliases, family)) return null;
   const relevant = rules.filter(([role]) => typeAliases[family].includes(role));
   return { $nor: relevant.flatMap(([, pat]) => [{ name: pat }, { nameAr: pat }]) };

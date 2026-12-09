@@ -1,7 +1,7 @@
 import { catalogueAliasPlan } from "./catalogueAlias.controller.js";
 import { knowledgeEnabled, KNOWLEDGE_COLLECTION } from "../utils/catalogueKnowledge.js";
 import { catalogueComponentQuery, catalogueDiscovery } from "../utils/catalogueDiscovery.js";
-import { findCatalogueTitles, findTitlePrefixes } from "../utils/catalogueTitleIndex.js";
+import { findCatalogueTitles, findModelTitlePrefix, findTitlePrefixes } from "../utils/catalogueTitleIndex.js";
 import { deviceExclusion } from "../utils/catalogueProductType.js";
 import { classifyCatalogueCandidates, parseTechnicalFilter, partialIdentityIds, rankBilingualTitle, understandCatalogueV3, v3SearchPlan } from "../utils/catalogueV3.js";
 import { advancedSearchEnabled, exactCatalogueIds, exactIdentifier } from "../utils/catalogueIdentity.js";
@@ -85,6 +85,7 @@ const publicSearchScope = (deleted) => ({
 const advancedPublicPlan = async (raw, deleted, { autocomplete = false, timing } = {}) => {
   if (!raw || !advancedSearchEnabled()) return null;
   const v5 = process.env.CATALOGUE_SEARCH_V5 === "true";
+  const v6 = process.env.CATALOGUE_SEARCH_V6 === "true";
   const identifier = exactIdentifier(raw);
   if (identifier) {
     const done = timing?.start("mongo_identity");
@@ -127,7 +128,9 @@ const advancedPublicPlan = async (raw, deleted, { autocomplete = false, timing }
     if (titles.length) return { clauses: [{ _id: { $in: titles } }], rank: null, exact: "title" };
     if (v5 && !/(?:^|\s)(?:عايز|محتاج|عاوز|i need|i want|compatible with|متوافق)(?:\s|$)/iu.test(raw)) {
       const startTypo = timing?.start("mongo_typo");
-      const corrected = await findCatalogueTitles(Product, KNOWLEDGE_COLLECTION, raw, publicSearchScope(deleted), { fuzzy: true });
+      const scope = publicSearchScope(deleted);
+      let corrected = await findCatalogueTitles(Product, KNOWLEDGE_COLLECTION, raw, scope, { fuzzy: true });
+      if (v6 && !corrected.length) corrected = await findModelTitlePrefix(Product, KNOWLEDGE_COLLECTION, raw, scope);
       startTypo?.();
       if (corrected.length) return { clauses: [{ _id: { $in: corrected } }], rank: null, exact: "spelling" };
     }
@@ -137,6 +140,16 @@ const advancedPublicPlan = async (raw, deleted, { autocomplete = false, timing }
     : undefined;
   const understood = v3 ? understandCatalogueV3(technicalModel ? `عايز ${raw}` : raw) : understandCatalogueQuery(raw);
   if (understood?.responseOnly) return v3SearchPlan(understood);
+  if (v6 && /(?:لابتوب|لاب توب|laptop|notebook)/iu.test(raw)
+      && /(?:مناسب\s+لل(?:جيمز|جيمينج|ألعاب|العاب)|يشغ[ّ]?ل\s+(?:فيفا|fifa|ألعاب|العاب)|suitable for gaming|laptop\s+(?:to play|that can run))/iu.test(raw)) {
+    // The catalogue has no verified game-to-hardware requirements to compare
+    // against. The gaming category alone does not establish suitability.
+    return {
+      clauses: [{ _id: { $in: [] } }], rank: null,
+      understood: { intent: "suitability", category: "laptop" },
+      clarification: "gamingEvidence",
+    };
+  }
   if (v4) {
     const [categories] = await loadSearchVocabulary();
     const discovery = v5 && catalogueDiscovery(raw, categories);
@@ -894,7 +907,8 @@ export const getStorefrontProducts = controllerWrapper(
       const normalized = String(family).toLowerCase();
       const device = /laptop/.test(normalized) ? "laptop" : /camera/.test(normalized) ? "camera"
         : /printer/.test(normalized) ? "printer" : /router/.test(normalized) ? "router"
-          : /recorder/.test(normalized) ? "recorder" : null;
+          : /recorder/.test(normalized) ? "recorder"
+            : process.env.CATALOGUE_SEARCH_V6 === "true" && /access point/.test(normalized) ? "accessPoint" : null;
       const exclusion = deviceExclusion(search, device);
       if (exclusion) query.$and = [...(query.$and ?? []), exclusion];
     }

@@ -1,5 +1,5 @@
 {
-  "git": { "deploymentEnabled": { "codex/belgmla-rc2": false, "codex/belgmla-rc3": false, "codex/belgmla-rc4": false } },
+  "git": { "deploymentEnabled": { "codex/belgmla-rc2": false, "codex/belgmla-rc3": false, "codex/belgmla-rc4": false, "codex/belgmla-search-v6-release": false } },
   "rewrites": [
     { "source": "/api/social-inbox", "has": [{ "type": "host", "value": "(inbox[.]belgmla[.]com|blgomla-op3l[.]vercel[.]app)" }], "destination": "https://blgomla-api.vercel.app/api/social-inbox" },
     { "source": "/api/social-inbox/:path*", "has": [{ "type": "host", "value": "(inbox[.]belgmla[.]com|blgomla-op3l[.]vercel[.]app)" }], "destination": "https://blgomla-api.vercel.app/api/social-inbox/:path*" }

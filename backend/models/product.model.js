@@ -470,7 +470,7 @@ productSchema.pre("countDocuments", hideUnpublishedSections);
 productSchema.pre("count", hideUnpublishedSections);
 
 // ── Slug auto-generation ──
-productSchema.pre("save", function (next) {
+productSchema.pre("save", function () {
   if (this.isModified("name")) {
     const baseSlug = this.name
       .toLowerCase()
@@ -483,7 +483,6 @@ productSchema.pre("save", function (next) {
       : Math.random().toString(36).slice(-4);
     this.slug = `${baseSlug}-${suffix}`;
   }
-  next();
 });
 
 // ── Auto-generate SKU if not provided ──
@@ -493,7 +492,7 @@ productSchema.pre("save", function (next) {
 // collided on the unique index — which is precisely what a bulk insert does.
 // It broke seeding and the vendor Excel upload alike. _id is unique by
 // construction, and the slug hook above already uses it the same way.
-productSchema.pre("save", function (next) {
+productSchema.pre("save", function () {
   if (!this.sku && this.isNew) {
     const prefix = (this.name || "PRD")
       .substring(0, 3)
@@ -503,7 +502,6 @@ productSchema.pre("save", function (next) {
     const unique = this._id.toString().slice(-6).toUpperCase();
     this.sku = `${prefix}-${ts}-${unique}`;
   }
-  next();
 });
 
 // Keep derived identities on the same document as their authoritative fields.
@@ -519,14 +517,13 @@ productSchema.pre(["findOneAndReplace", "replaceOne"], function () {
   delete this.getUpdate().searchEvidence;
   setIdentity(this.getUpdate());
 });
-productSchema.pre("insertMany", function (next, documents) {
+productSchema.pre("insertMany", function (documents) {
   for (const document of documents) {
     document.searchEvidence = undefined;
     setIdentity(document);
   }
-  next();
 });
-productSchema.pre("bulkWrite", function (next, operations) {
+productSchema.pre("bulkWrite", function (operations) {
   for (const operation of operations) {
     if (operation.insertOne) {
       delete operation.insertOne.document.searchEvidence;
@@ -539,7 +536,6 @@ productSchema.pre("bulkWrite", function (next, operations) {
     if (operation.updateOne) syncIdentityUpdate(operation.updateOne.update);
     if (operation.updateMany) syncIdentityUpdate(operation.updateMany.update);
   }
-  next();
 });
 
 productSchema.virtual("salePrice").get(function () {

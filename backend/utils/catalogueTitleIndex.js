@@ -82,3 +82,31 @@ export async function findTitlePrefixes(Product, collection, raw, scope) {
     return tokens.every(token => fresh.some(word => word.startsWith(token)));
   })).map(product => product._id);
 }
+
+// Short model queries may contain one misspelled word and omit the rest of a
+// title. Use the numeric model as the anchor and require an unambiguous title
+// prefix before leaving the ordinary lexical fallback.
+export async function findModelTitlePrefix(Product, collection, raw, scope) {
+  if (!/\b[a-z]{1,6}\d{1,5}-\d{3,6}[a-z]{0,3}\s*$/iu.test(raw)) return [];
+  const tokens = rawTokens(raw);
+  if (tokens.length < 3 || tokens.length > 7) return [];
+  const anchors = tokens.filter(token => /\d/.test(token));
+  const docs = await Product.db.db.collection(collection)
+    .find({ prefixKeys: { $all: anchors } }, { projection: { _id: 1 } }).limit(61).toArray();
+  if (!docs.length || docs.length > 60) return [];
+  const rows = await Product.find({ ...scope, _id: { $in: docs.map(doc => doc._id) } }).select("_id name nameAr").lean();
+  const matches = new Map();
+  for (const row of rows) for (const title of [row.name, row.nameAr]) {
+    const words = rawTokens(title);
+    if (words.length < tokens.length) continue;
+    const prefix = words.slice(0, tokens.length);
+    const differences = prefix.flatMap((word, index) => word === tokens[index] ? [] : [index]);
+    if (differences.length !== 1) continue;
+    const [index] = differences;
+    if (editable(tokens[index]) && wordPattern.test(prefix[index]) && oneEdit(tokens[index], prefix[index])) {
+      matches.set(String(row._id), { id: row._id, prefix: key(prefix) });
+    }
+  }
+  const found = [...matches.values()];
+  return new Set(found.map(row => row.prefix)).size === 1 ? found.map(row => row.id) : [];
+}

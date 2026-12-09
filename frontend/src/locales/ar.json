@@ -22,6 +22,7 @@
   "comparisonEvidence.component-replacement": "مكوّن إلكتروني / بديل",
   "searchKnowledge.counts": "المؤكدة المعروضة {{verified}} من {{totalVerified}} · المحتملة المعروضة {{potential}} من {{totalPotential}} · البدائل {{alternatives}}",
   "searchKnowledge.spelling": "ظهر أقرب عنوان منتج بعد تصحيح تهجئة البحث.",
+  "searchClarification.gamingEvidence": "لم نجد لابتوب بملاءمة مؤكدة للألعاب ضمن الشروط المحددة. جرّب ذكر اسم اللعبة ومتطلبات التشغيل أو بطاقة الرسوميات المطلوبة.",
   "searchAdmin.missingEvidence": "طلبات تحتاج إلى أدلة",
   "searchAdmin.title": "ذكاء البحث",
   "searchAdmin.activity": "نشاط البحث",

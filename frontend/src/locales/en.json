@@ -22,6 +22,7 @@
   "comparisonEvidence.component-replacement": "Electronic component / replacement",
   "searchKnowledge.counts": "Verified {{verified}} of {{totalVerified}} shown · Potential {{potential}} of {{totalPotential}} shown · {{alternatives}} alternatives",
   "searchKnowledge.spelling": "Closest product title found after a spelling correction.",
+  "searchClarification.gamingEvidence": "We found no laptop with verified gaming suitability under these requirements. Try specifying the game and its system requirements or the graphics card you need.",
   "searchAdmin.missingEvidence": "Demand with missing evidence",
   "searchAdmin.title": "Search intelligence",
   "searchAdmin.activity": "Search activity",

@@ -153,7 +153,7 @@ categorySchema.index({ isActive: 1, deleted: 1 });
 categorySchema.index({ sortOrder: 1, name: 1 });
 
 // ── Slug auto-generation (always update on name change) ──
-categorySchema.pre("save", function (next) {
+categorySchema.pre("save", function () {
   if (this.isModified("name")) {
     this.slug = this.name
       .toLowerCase()
@@ -161,11 +161,10 @@ categorySchema.pre("save", function (next) {
       .replace(/-+/g, "-")
       .replace(/^-|-$/g, "");
   }
-  next();
 });
 
 // ── Auto-compute level and path from parent ──
-categorySchema.pre("save", async function (next) {
+categorySchema.pre("save", async function () {
   if (this.isModified("parentCategory")) {
     if (this.parentCategory) {
       const parent = await mongoose
@@ -184,7 +183,6 @@ categorySchema.pre("save", async function (next) {
   } else if (this.isNew && !this.path) {
     this.path = `/${this.slug}`;
   }
-  next();
 });
 
 const Category = mongoose.model("Category", categorySchema);
