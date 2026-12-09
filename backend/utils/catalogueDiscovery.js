@@ -5,17 +5,31 @@ const aliases = {
   "ادابتور": "Cables & Adapters", "وصلات تحويل": "Cables & Adapters",
   "سويتش poe": "PoE Switches", "سوتش تغذيه شبكه": "PoE Switches",
   "راوتر": "Wi-Fi Routers", "روتر واي فاي": "Wi-Fi Routers", "router": "Wi-Fi Routers",
-  "كابل شبكه": "Network Cables", "سلك نت": "Network Cables",
+  "كابل شبكه": "Network Cables", "سلك نت": "Network Cables", "network cable": "Network Cables",
   "لاب توب جيمينج": "Gaming Laptops", "لابتوب للجيمز": "Gaming Laptops",
   "لاب توب للمكتب": "Business Laptops", "لابتوب شغل": "Business Laptops",
   "لوحه ام": "Motherboards", "ماذربورد": "Motherboards",
   "بروسيسور": "Processors (CPU)", "معالج كمبيوتر": "Processors (CPU)",
   "باور سبلاي كمبيوتر": "Power Supplies (PSU)", "مزود طاقه": "Power Supplies (PSU)",
   "اكسس بوينت": "Access Points & Range Extenders", "نقطه وصول": "Access Points & Range Extenders",
+  "كابل محول": "Cables & Adapters", "وصله تحويل": "Cables & Adapters", "cable adapter": "Cables & Adapters",
+  "pc power supply": "Power Supplies (PSU)",
+  "رام كمبيوتر": "Memory (RAM)", "رامات": "Memory (RAM)", "pc ram": "Memory (RAM)",
+  "access point": "Access Points & Range Extenders",
+  "ip camera": "IP Cameras", "كاميرا اي بي": "IP Cameras",
+  "analog camera": "Analog HD Cameras", "كاميرا انالوج": "Analog HD Cameras", "كاميرا مراقبه انالوج": "Analog HD Cameras",
+  "gaming laptop": "Gaming Laptops", "business laptop": "Business Laptops",
+  "printer": ["Laser Printers", "Inkjet Printers"], "طابعه": ["Laser Printers", "Inkjet Printers"],
+  "complete pc": ["Business Desktops", "Gaming Desktops", "All-in-One PCs"],
+  "كمبيوتر كامل": ["Business Desktops", "Gaming Desktops", "All-in-One PCs"],
+  "cpu": "Processors (CPU)", "هارد مراقبه": "Surveillance Hard Drives", "هارد ريكوردر": "Surveillance Hard Drives",
+  "surveillance hard drive": "Surveillance Hard Drives",
+  "ريكوردر انالوج": "DVR Recorders", "ريكوردر شبكي": "NVR Recorders",
+  "جهاز تسجيل دي في ار": "DVR Recorders", "جهاز تسجيل ان في ار": "NVR Recorders",
   "انتركم فيديو": "Video Intercom", "اكسس كنترول": "Access Control",
-  "بطاريه شحن": "Rechargeable Batteries", "بطاريه قابله للشحن": "Rechargeable Batteries",
+  "تحكم دخول": "Access Control", "rechargeable battery": "Rechargeable Batteries", "بطاريه شحن": "Rechargeable Batteries", "بطاريه قابله للشحن": "Rechargeable Batteries",
 };
-const shoppingPrefix = /^(?:i need|i want|looking for|best|عايز(?: اشتري)?|عاوز|محتاج|بدور علي)\s+/iu;
+const shoppingPrefix = /^(?:i need|i want|looking for|best|عايز(?: اشتري)?|عاوز|محتاج|بدور (?:علي|على))\s+/iu;
 const shoppingSuffix = /\s+(?:للبيت|للشغل|للمحل|للتركيب|للاستخدام الشخصي|للاستعمال اليومي)$/iu;
 const budgetSuffix = /\s+(?:في حدود|تحت|اقل من|under|up to|below)\s+(\d{1,9}(?:\.\d{1,2})?)\s*(?:جنيه|egp|ج\.م)?$/iu;
 
@@ -25,7 +39,7 @@ export function catalogueDiscovery(raw, categories) {
   const phrase = (limit ? text.slice(0, limit.index) : text).replace(shoppingPrefix, "").replace(shoppingSuffix, "").trim();
   if (phrase.length < 3) return null;
   const target = Object.hasOwn(aliases, phrase) ? aliases[phrase] : null;
-  const matched = categories.filter(row => target ? row.name === target
+  const matched = categories.filter(row => target ? (Array.isArray(target) ? target.includes(row.name) : row.name === target)
     : [row.name, row.nameAr].some(name => name && foldShoppingQuery(name) === phrase));
   if (!matched.length) return null;
   const maxPrice = limit ? Number(limit[1]) : undefined;

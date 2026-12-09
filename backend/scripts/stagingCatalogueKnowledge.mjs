@@ -19,7 +19,7 @@ for (const review of reviews) {
   }
 }
 const hash = input => createHash("sha256").update(JSON.stringify(input)).digest("hex");
-const generation = hash(["phase10-title-2", reviews]).slice(0, 24);
+const generation = hash(["phase11-title-3", reviews]).slice(0, 24);
 const byProduct = Map.groupBy(reviews, entry => entry.productId);
 const client = await new mongoose.mongo.MongoClient(uri.href, { directConnection: true }).connect();
 try {
@@ -34,6 +34,8 @@ try {
   const projection = Object.fromEntries(fields.map(field => [field, 1]));
   const checkedAt = new Date();
   const count = await products.countDocuments();
+  await products.createIndex({ name: 1 });
+  await products.createIndex({ nameAr: 1 });
   for (const [id, entries] of byProduct) {
     const product = await products.findOne({ _id: new mongoose.Types.ObjectId(id) }, { projection });
     if (!product) throw new Error(`Reviewed product is missing: ${id}`);
@@ -54,6 +56,7 @@ try {
       await scratch.createIndex({ modelKey: 1 }, { sparse: true });
       await scratch.createIndex({ titleKeys: 1 });
       await scratch.createIndex({ typoKeys: 1 });
+      await scratch.createIndex({ prefixKeys: 1 });
       await scratch.rename(KNOWLEDGE_COLLECTION, { dropTarget: true });
       await checkpoint.updateOne({ _id: generation }, { $set: { last, rebuilt, reused, complete: true } }, { upsert: true });
       console.log(JSON.stringify({ generation, count, rebuilt, reused, complete: true }));
@@ -63,7 +66,7 @@ try {
     const writes = batch.map(product => {
       const entries = byProduct.get(String(product._id)) ?? [];
       const enriched = { ...product, categoryName: categories.get(String(product.category)) };
-      const sourceDigest = hash(["phase10-title-2", enriched, entries]);
+      const sourceDigest = hash(["phase11-title-3", enriched, entries]);
       const existing = previous.get(String(product._id));
       const cached = existing?.sourceDigest === sourceDigest;
       if (cached) reused++; else rebuilt++;
