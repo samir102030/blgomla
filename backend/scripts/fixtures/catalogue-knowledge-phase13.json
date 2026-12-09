@@ -1,0 +1,52 @@
+[
+  {
+    "productId": "6a84db6002763402bfca54e6",
+    "sku": "TPX-MSWJPQS7-B1278A",
+    "model": "C110",
+    "url": "https://www.tapo.com/en/product/smart-camera/tapo-c110/",
+    "type": "manufacturer",
+    "locator": "Specifications: 2304 x 1296. Product highlights: built-in microphone and speaker, night vision.",
+    "checkedAt": "2026-12-09",
+    "specs": { "resolutionPixels": "2304 × 1296", "microphone": true, "nightVision": true }
+  },
+  {
+    "productId": "6a84db5202763402bfc9cf53",
+    "sku": "TPX-MSWJQ1JC-B1ACCF",
+    "model": "C420",
+    "url": "https://www.tapo.com/en/product/smart-camera/tapo-c420/",
+    "type": "manufacturer",
+    "locator": "Specifications: 2560 x 1440. Product highlights: IP65 water and dust resistance, built-in microphone.",
+    "checkedAt": "2026-12-09",
+    "specs": { "resolutionPixels": "2560 × 1440", "ipRating": "ip65", "microphone": true }
+  },
+  {
+    "productId": "6a84db5202763402bfc9ce8e",
+    "sku": "TPX-MSWJQ1LY-B1AD8E",
+    "model": "Archer AX53",
+    "url": "https://www.tp-link.com/en/home-networking/wifi-router/archer-ax53/",
+    "type": "manufacturer",
+    "locator": "Specifications > Wireless > Standards lists IEEE 802.11ax on both bands.",
+    "checkedAt": "2026-12-09",
+    "specs": { "wifi": true, "wifiGeneration": "Wi-Fi 6", "wifiStandard": "802.11ax" }
+  },
+  {
+    "productId": "6a84db7002763402bfcafffb",
+    "sku": "TPX-MSWJPBWN-B03F52",
+    "model": "TL-SG1008D",
+    "url": "https://www.tp-link.com/en/business-networking/unmanaged-switch/tl-sg1008d/",
+    "type": "manufacturer",
+    "locator": "Specifications > Hardware > Interface: eight 10/100/1000 Mbps RJ45 ports.",
+    "checkedAt": "2026-12-09",
+    "specs": { "ports": 8 }
+  },
+  {
+    "productId": "6a84db6b02763402bfcacdd6",
+    "sku": "TPX-MSWJPH0R-B0AB4A",
+    "model": "TL-SF1005D",
+    "url": "https://www.tp-link.com/en/business-networking/unmanaged-switch/tl-sf1005d/",
+    "type": "manufacturer",
+    "locator": "Specifications > Hardware > Interface: five 10/100 Mbps RJ45 ports.",
+    "checkedAt": "2026-12-09",
+    "specs": { "ports": 5 }
+  }
+]
