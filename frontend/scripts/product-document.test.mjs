@@ -19,6 +19,18 @@ test("product documents preserve visible Arabic slugs and legacy ObjectIds", asy
   assert.equal(paths.length, 2);
 });
 
+test("catalogue slugs over 240 characters remain addressable", async () => {
+  const target = { origin: "https://stage-api.example.test" };
+  const reference = "product-" + "a".repeat(237);
+  const fetchApi = async (url, options) => {
+    assert.equal(url.pathname, `/api/products/slug/${reference}`);
+    assert.equal(options.method, "HEAD");
+    return { status: 200 };
+  };
+  assert.equal(await productDocumentStatus(reference, target, fetchApi), 200);
+  assert.equal(await productDocumentStatus("a".repeat(257), target, () => assert.fail()), 404);
+});
+
 test("only an upstream 404 becomes a missing document", async () => {
   const target = { origin: "https://stage-api.example.test" };
   assert.equal(await productDocumentStatus("missing-slug", target, async () => ({ status: 404 })), 404);

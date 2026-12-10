@@ -18,7 +18,7 @@ export function productDocumentTarget(env) {
 }
 
 export async function productDocumentStatus(reference, target, fetchApi = fetch) {
-  if (typeof reference !== "string" || !/^[\p{L}\p{M}\p{N}_-]{1,240}$/u.test(reference)) return 404;
+  if (typeof reference !== "string" || !/^[\p{L}\p{M}\p{N}_-]{1,256}$/u.test(reference)) return 404;
   if (!target) return 503;
   const path = encodeURIComponent(reference);
   const route = /^[a-f0-9]{24}$/i.test(reference) ? path : `slug/${path}`;
