@@ -27,3 +27,5 @@ dist-ssr
 temp-check-esbuild.*
 testfile.txt
 .vercel
+
+/scripts/generated/

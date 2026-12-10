@@ -1,5 +1,4 @@
 const productionApi = "https://blgomla-api.vercel.app";
-const productionShell = "https://www.belgmla.com/index.html";
 const productionHosts = new Set(["belgmla.com", "www.belgmla.com", "inbox.belgmla.com", "blgomla.vercel.app",
   "blgomla-api.vercel.app", "blgomla-op3l.vercel.app"]);
 
@@ -33,24 +32,6 @@ export async function productDocumentStatus(reference, target, fetchApi = fetch)
     // Treat timeouts and upstream protection failures as unavailable.
   }
   return 503;
-}
-
-export async function loadProductShell(readBundledShell, env, fetchShell = fetch) {
-  try {
-    return await readBundledShell();
-  } catch (error) {
-    // The static output can be deployed separately from this Vercel function.
-    if (env.VERCEL_ENV !== "production" || env.BELGMLA_DEPLOYMENT_ENV === "staging") throw error;
-  }
-  const response = await fetchShell(productionShell, {
-    redirect: "error", signal: AbortSignal.timeout(2500),
-  });
-  if (!response.ok || !response.headers.get("content-type")?.startsWith("text/html")) {
-    throw new Error("Storefront shell unavailable");
-  }
-  const shell = await response.text();
-  if (!shell.includes('<div id="root">')) throw new Error("Unexpected storefront shell");
-  return shell;
 }
 
 export async function serveProductDocument(req, res, reference, target, readShell) {

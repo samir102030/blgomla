@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { loadProductShell, productDocumentStatus, productDocumentTarget } from "./product-document.mjs";
+import { productDocumentStatus, productDocumentTarget, serveProductDocument } from "./product-document.mjs";
 
 test("product documents preserve visible Arabic slugs and legacy ObjectIds", async () => {
   const target = { origin: "https://stage-api.example.test" };
@@ -37,19 +37,19 @@ test("preview refuses production fallback and accepts its explicit protected API
     BELGMLA_STAGING_API_ORIGIN: origin }), { origin, bypass: undefined });
 });
 
-test("a missing bundled production shell uses only the deployed static document", async () => {
-  const missing = async () => { throw new Error("ENOENT"); };
-  const shell = '<!doctype html><div id="root"></div>';
-  const read = async (url, options) => {
-    assert.equal(url, "https://www.belgmla.com/index.html");
-    assert.equal(options.redirect, "error");
-    return new Response(shell, { headers: { "content-type": "text/html" } });
+test("a missing shell preserves 404 and noindex for an invalid slug", async () => {
+  const response = {
+    headers: {},
+    setHeader(name, value) { this.headers[name] = value; return this; },
+    status(status) { this.statusCode = status; return this; },
+    send(body) { this.body = body; return this; },
   };
-  assert.equal(await loadProductShell(missing, { VERCEL_ENV: "production" }, read), shell);
-  await assert.rejects(loadProductShell(missing, { VERCEL_ENV: "preview" }, () => assert.fail()), /ENOENT/);
-  await assert.rejects(loadProductShell(missing, {
-    VERCEL_ENV: "production", BELGMLA_DEPLOYMENT_ENV: "staging",
-  }, () => assert.fail()), /ENOENT/);
-  await assert.rejects(loadProductShell(missing, { VERCEL_ENV: "production" }, () =>
-    new Response("Unexpected html", { headers: { "content-type": "text/html" } })), /Unexpected storefront shell/);
+
+  await serveProductDocument({ method: "GET" }, response, "invalid slug", null, async () => {
+    throw new Error("missing shell");
+  });
+
+  assert.equal(response.statusCode, 404);
+  assert.equal(response.headers["X-Robots-Tag"], "noindex");
+  assert.match(response.body, /Product not found/);
 });
