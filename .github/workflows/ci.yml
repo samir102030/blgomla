@@ -2,9 +2,12 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'codex/belgmla-*']
   pull_request:
-    branches: [main]
+    branches: [main, 'codex/belgmla-*']
+
+permissions:
+  contents: read
 
 jobs:
   frontend:
@@ -21,6 +24,9 @@ jobs:
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run lint
+      - run: node --test scripts/*.test.mjs
       # `tsc -b`, not `tsc --noEmit`. The root tsconfig.json is solution-style
       # ("files": [] plus references), so --noEmit resolves zero input files,
       # checks nothing, and exits 0. This step passed for months with type
@@ -35,8 +41,18 @@ jobs:
           VITE_API_URL: /api/
 
   backend:
-    name: Backend — syntax check
+    name: Backend — regression and security
     runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:8.0
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --eval 'db.adminCommand({ping:1})'"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
     defaults:
       run:
         working-directory: backend
@@ -44,10 +60,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
           cache: "npm"
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
+      - run: npm audit --omit=dev --audit-level=high
+      - name: Backend unit tests
+        run: node --test test/catalogue*.test.js test/excelGeo.test.js test/rc2Safeguards.test.js test/websiteConsultant.test.js
+      - name: MongoDB outage and recovery
+        run: env -i PATH="$PATH" node test/mongoWarmRecovery.mjs 27017
       # Two holes this used to have, both in the same find:
       #
       # `-name "*.js"` skipped every .mjs file, and the maintenance scripts are

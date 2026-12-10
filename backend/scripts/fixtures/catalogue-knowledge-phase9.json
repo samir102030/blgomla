@@ -1,0 +1,252 @@
+[
+  {
+    "productId": "6a84db7102763402bfcb02b5",
+    "sku": "TPX-MSWJPBJX-B03894",
+    "model": "TL-SG1008P",
+    "url": "https://www.tp-link.com/en/business-networking/unmanaged-switch/tl-sg1008p/",
+    "type": "manufacturer",
+    "locator": "Product overview and hardware specification table, advertised PoE ports",
+    "checkedAt": "2026-12-08",
+    "specs": {
+      "poePorts": 4,
+      "ports": 8
+    }
+  },
+  {
+    "productId": "6a84db6f02763402bfcaf47d",
+    "sku": "TPX-MSWJPD9O-B05AC3",
+    "model": "TL-SG1008PE",
+    "url": "https://www.tp-link.com/en/business-networking/unmanaged-switch/tl-sg1008pe/",
+    "type": "manufacturer",
+    "locator": "Product overview and hardware specification table, advertised PoE ports",
+    "checkedAt": "2026-12-08",
+    "specs": {
+      "poePorts": 8,
+      "ports": 8
+    }
+  },
+  {
+    "productId": "6a84db6d02763402bfcae70e",
+    "sku": "TPX-MSWJPEIH-B0775A",
+    "model": "TL-SG1008MP",
+    "url": "https://www.tp-link.com/en/business-networking/unmanaged-switch/tl-sg1008mp/",
+    "type": "manufacturer",
+    "locator": "Product overview and hardware specification table, advertised PoE ports",
+    "checkedAt": "2026-12-08",
+    "specs": {
+      "poePorts": 8,
+      "ports": 8
+    }
+  },
+  {
+    "productId": "6a84db6b02763402bfcacd70",
+    "sku": "TPX-MSWJPH1P-B0AC17",
+    "model": "TL-SG1210P",
+    "url": "https://www.tp-link.com/en/business-networking/unmanaged-switch/tl-sg1210p/",
+    "type": "manufacturer",
+    "locator": "Product overview and hardware specification table, advertised PoE ports",
+    "checkedAt": "2026-12-08",
+    "specs": {
+      "poePorts": 8
+    }
+  },
+  {
+    "productId": "6a84db6602763402bfca981a",
+    "sku": "TPX-MSWJPLWJ-B0E4A5",
+    "model": "TL-SG1210MP",
+    "url": "https://www.tp-link.com/en/business-networking/unmanaged-switch/tl-sg1210mp/",
+    "type": "manufacturer",
+    "locator": "Product overview and hardware specification table, advertised PoE ports",
+    "checkedAt": "2026-12-08",
+    "specs": {
+      "poePorts": 8
+    }
+  },
+  {
+    "productId": "6a906caaa32ab25e90a84d95",
+    "sku": "KS-1328",
+    "model": "C200",
+    "url": "https://www.tp-link.com/en/home-networking/cloud-camera/tapo-c200/",
+    "type": "manufacturer",
+    "locator": "Connectivity / Wireless Connectivity specification, 2.4 GHz Wi-Fi",
+    "checkedAt": "2026-12-08",
+    "specs": {
+      "wifi": true
+    }
+  },
+  {
+    "productId": "6a9069d263315acdf09a1a53",
+    "sku": "KS-123708",
+    "model": "C210",
+    "url": "https://www.tp-link.com/en/home-networking/cloud-camera/tapo-c210/",
+    "type": "manufacturer",
+    "locator": "Connectivity / Wireless Connectivity specification, 2.4 GHz Wi-Fi",
+    "checkedAt": "2026-12-08",
+    "specs": {
+      "wifi": true
+    }
+  },
+  {
+    "productId": "6a9069ac63315acdf09a158b",
+    "sku": "KS-144786",
+    "model": "C225",
+    "url": "https://www.tp-link.com/en/home-networking/cloud-camera/tapo-c225/",
+    "type": "manufacturer",
+    "locator": "Connectivity / Wireless Connectivity specification, 2.4 GHz Wi-Fi",
+    "checkedAt": "2026-12-08",
+    "specs": {
+      "wifi": true
+    }
+  },
+  {
+    "productId": "6a84db6a02763402bfcac99e",
+    "sku": "TPX-MSWJPHDP-B0B311",
+    "model": "C200",
+    "url": "https://www.tp-link.com/en/home-networking/cloud-camera/tapo-c200/",
+    "type": "manufacturer",
+    "locator": "Connectivity / Wireless Connectivity specification, 2.4 GHz Wi-Fi",
+    "checkedAt": "2026-12-08",
+    "specs": {
+      "wifi": true
+    }
+  },
+  {
+    "productId": "6a84db6602763402bfcaa3cd",
+    "sku": "TPX-MSWJPL0F-B0D8F9",
+    "model": "C310",
+    "url": "https://www.tp-link.com/en/home-networking/cloud-camera/tapo-c310/",
+    "type": "manufacturer",
+    "locator": "Connectivity / Wireless Connectivity specification, 2.4 GHz Wi-Fi",
+    "checkedAt": "2026-12-08",
+    "specs": {
+      "wifi": true
+    }
+  },
+  {
+    "productId": "6a84db6002763402bfca54c2",
+    "sku": "TPX-MSWJPQSI-B127A8",
+    "model": "C210",
+    "url": "https://www.tp-link.com/en/home-networking/cloud-camera/tapo-c210/",
+    "type": "manufacturer",
+    "locator": "Connectivity / Wireless Connectivity specification, 2.4 GHz Wi-Fi",
+    "checkedAt": "2026-12-08",
+    "specs": {
+      "wifi": true
+    }
+  },
+  {
+    "productId": "6a84db5b02763402bfca2138",
+    "sku": "TPX-MSWJPUDU-B15B22",
+    "model": "C225",
+    "url": "https://www.tp-link.com/en/home-networking/cloud-camera/tapo-c225/",
+    "type": "manufacturer",
+    "locator": "Connectivity / Wireless Connectivity specification, 2.4 GHz Wi-Fi",
+    "checkedAt": "2026-12-08",
+    "specs": {
+      "wifi": true
+    }
+  },
+  {
+    "productId": "6a84db5902763402bfca0eaf",
+    "sku": "TPX-MSWJPVQ8-B16DA6",
+    "model": "C320WS",
+    "url": "https://www.tp-link.com/en/home-networking/cloud-camera/tapo-c320ws/",
+    "type": "manufacturer",
+    "locator": "Connectivity / Wireless Connectivity specification, 2.4 GHz Wi-Fi",
+    "checkedAt": "2026-12-08",
+    "specs": {
+      "wifi": true
+    }
+  },
+  {
+    "productId": "6a90701f4bbc383e6b200e56",
+    "sku": "KS-69142",
+    "model": "i5-12400F",
+    "type": "manufacturer",
+    "url": "https://www.intel.com/content/www/us/en/products/sku/134587/intel-core-i512400f-processor-18m-cache-up-to-4-40-ghz/specifications.html",
+    "checkedAt": "2026-12-08",
+    "locator": "Essentials product collection and package specifications, FCLGA1700",
+    "specs": {
+      "socket": "LGA1700",
+      "cpuGeneration": 12
+    }
+  },
+  {
+    "productId": "6a906d82f3fcbb6b832f6720",
+    "sku": "KS-158307",
+    "model": "i5-12400F",
+    "type": "manufacturer",
+    "url": "https://www.intel.com/content/www/us/en/products/sku/134587/intel-core-i512400f-processor-18m-cache-up-to-4-40-ghz/specifications.html",
+    "checkedAt": "2026-12-08",
+    "locator": "Essentials product collection and package specifications, FCLGA1700",
+    "specs": {
+      "socket": "LGA1700",
+      "cpuGeneration": 12
+    }
+  },
+  {
+    "productId": "6a906c6ba32ab25e90a845ac",
+    "sku": "KS-23",
+    "model": "EAP225",
+    "type": "manufacturer",
+    "url": "https://www.tp-link.com/en/business-networking/ceiling-mount-access-point/eap225/",
+    "checkedAt": "2026-12-08",
+    "locator": "Wireless and hardware specifications, EAP225 ceiling mount",
+    "specs": {
+      "wifi": true,
+      "wifiGeneration": "Wi-Fi 5"
+    }
+  },
+  {
+    "productId": "6a9068c554831de6097f8877",
+    "sku": "KS-26800",
+    "model": "Archer C54",
+    "type": "manufacturer",
+    "url": "https://www.tp-link.com/en/home-networking/wifi-router/archer-c54/",
+    "checkedAt": "2026-12-08",
+    "locator": "Wireless standards and product overview",
+    "specs": {
+      "wifi": true,
+      "wifiGeneration": "Wi-Fi 5"
+    }
+  },
+  {
+    "productId": "6a84db7002763402bfcafe43",
+    "sku": "TPX-MSWJPC29-B04308",
+    "model": "EAP225",
+    "type": "manufacturer",
+    "url": "https://www.tp-link.com/en/business-networking/ceiling-mount-access-point/eap225/",
+    "checkedAt": "2026-12-08",
+    "locator": "Wireless and hardware specifications, EAP225 ceiling mount",
+    "specs": {
+      "wifi": true,
+      "wifiGeneration": "Wi-Fi 5"
+    }
+  },
+  {
+    "productId": "6a84db6702763402bfcaa4a8",
+    "sku": "TPX-MSWJPKY7-B0D819",
+    "model": "Archer C54",
+    "type": "manufacturer",
+    "url": "https://www.tp-link.com/en/home-networking/wifi-router/archer-c54/",
+    "checkedAt": "2026-12-08",
+    "locator": "Wireless standards and product overview",
+    "specs": {
+      "wifi": true,
+      "wifiGeneration": "Wi-Fi 5"
+    }
+  },
+  {
+    "productId": "6a84db6402763402bfca87d7",
+    "sku": "INT-MSWJPNF4-B0F4DE",
+    "model": "i5-12400F",
+    "type": "manufacturer",
+    "url": "https://www.intel.com/content/www/us/en/products/sku/134587/intel-core-i512400f-processor-18m-cache-up-to-4-40-ghz/specifications.html",
+    "checkedAt": "2026-12-08",
+    "locator": "Essentials product collection and package specifications, FCLGA1700",
+    "specs": {
+      "socket": "LGA1700",
+      "cpuGeneration": 12
+    }
+  }
+]

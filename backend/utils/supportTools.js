@@ -1,3 +1,5 @@
+import { exactCatalogueIds, exactIdentifier } from "./catalogueIdentity.js";
+import { knowledgeEnabled } from "./catalogueKnowledge.js";
 /**
  * What the support assistant is allowed to look at.
  *
@@ -64,6 +66,9 @@ const PHRASES = [
   // Brands typed as two Arabic words. A customer asking for "كاميرا هيك فيجن"
   // was searching six thousand English rows for an Arabic word.
   ["هيك فيجن", "hikvision"],
+  ["هيكفيجن", "hikvision"],
+  ["هايك فيجن", "hikvision"],
+  ["هايكفيجن", "hikvision"],
   ["هيك لوك", "hilook"],
   ["ايزي فيز", "ezviz"],
   ["تي بي لينك", "tp-link"],
@@ -956,6 +961,12 @@ export const searchProducts = async (
    */
   const answer = async (rows) =>
     withTotal ? { items: shape(rows), total: await totalFor(rows) } : shape(rows);
+
+  const identifier = knowledgeEnabled() ? exactIdentifier(query) : null;
+  if (identifier) {
+    const ids = await exactCatalogueIds(Product, identifier, base);
+    if (ids.length || identifier.type) return answer(await run({ _id: { $in: ids } }));
+  }
 
   const cableGrade = networkCableGrade(term);
   if (cableGrade) {

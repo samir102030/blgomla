@@ -1,4 +1,4 @@
-import React, { useState, useEffect, lazy, Suspense } from "react";
+import React, { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
@@ -6,7 +6,7 @@ import PageHero from "../components/PageHero";
 import PleaseLogin from "../components/PleaseLogin";
 import DeliveryEstimate from "../components/DeliveryEstimate";
 import { useUserStore } from "../stores/user.store";
-import { useOrderStore } from "../stores/order.store";
+import { useOrderStore, type CheckoutData } from "../stores/order.store";
 import { useAddressStore } from "../stores/address.store";
 import { useCouponStore } from "../stores/coupon.store";
 import { useStudentStore } from "../stores/student.store";
@@ -44,6 +44,19 @@ interface CartItemWithProduct {
   collectionDetails?: Collection;
 }
 
+type PendingCheckout = { userId: string; key: string; data: CheckoutData };
+const checkoutStorage = (userId: string) => `belgmla-pending-checkout:${userId}`;
+
+function readPendingCheckout(userId: string): PendingCheckout | null {
+  try {
+    const raw = sessionStorage.getItem(checkoutStorage(userId));
+    const pending = raw ? JSON.parse(raw) : null;
+    return pending?.userId === userId && pending.key && pending.data ? pending : null;
+  } catch {
+    return null;
+  }
+}
+
 const CheckoutPage: React.FC = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -51,6 +64,12 @@ const CheckoutPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
 
   const user = useUserStore((state) => state.user);
+  const userId = user?._id;
+  const submitting = useRef(false);
+  const [pendingCheckout, setPendingCheckout] = useState<PendingCheckout | null>(null);
+  useEffect(() => {
+    setPendingCheckout(userId ? readPendingCheckout(userId) : null);
+  }, [userId]);
   const fetchCart = useUserStore((state) => state.fetchCart);
   const [redeemPoints, setRedeemPoints] = useState(false);
   const { createOrder } = useOrderStore();
@@ -335,11 +354,70 @@ const CheckoutPage: React.FC = () => {
     toast.success(t("Coupon removed"));
   };
 
+  const savePendingCheckout = (pending: PendingCheckout, keep: boolean) => {
+    setPendingCheckout(keep ? pending : null);
+    try {
+      if (keep) sessionStorage.setItem(checkoutStorage(pending.userId), JSON.stringify(pending));
+      else sessionStorage.removeItem(checkoutStorage(pending.userId));
+    } catch {
+      // Keep the attempt in memory if browser storage is unavailable.
+    }
+  };
+
+  const placeCheckout = async (pending: PendingCheckout) => {
+    let created: Awaited<ReturnType<typeof createOrder>>;
+    try {
+      created = await createOrder(pending.data, pending.key);
+    } catch (error) {
+      const status = (error as { response?: { status?: number } }).response?.status;
+      if (status && [400, 403, 404, 409, 410, 422].includes(status)) {
+        savePendingCheckout(pending, false);
+      }
+      throw error;
+    }
+    const { order, replayed } = created;
+    // Refreshing the cart is secondary to returning the committed order.
+    void fetchCart().catch(() => {});
+    const method = pending.data.paymentMethod;
+    if (!replayed && ["paymob", "paymob_installment", "tabby", "tamara"].includes(method)) {
+      try {
+        const { data } = await axiosInstance.post("/payments/create-intent", { orderId: order._id, paymentMethod: method });
+        const redirectUrl = data?.payment?.iframeUrl || data?.payment?.paymentUrl;
+        if (redirectUrl) {
+          savePendingCheckout(pending, false);
+          window.location.href = redirectUrl;
+          return;
+        }
+      } catch {
+        toast.error(t("Couldn't start the payment — your order was saved as pending."));
+      }
+    }
+    savePendingCheckout(pending, false);
+    toast.success(t("Order placed successfully!"));
+    navigate(`/order-confirmation/${order._id}`);
+  };
+
+  const retryCheckout = async (pending: PendingCheckout) => {
+    if (submitting.current || pending.userId !== userId) return;
+    submitting.current = true;
+    setLoading(true);
+    try {
+      await placeCheckout(pending);
+    } catch (error) {
+      const response = (error as { response?: { data?: { message?: string } } }).response;
+      toast.error(response?.data?.message || t("Couldn't confirm your order. Please try again."));
+    } finally {
+      submitting.current = false;
+      setLoading(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting.current || pendingCheckout) return;
 
     // Enhanced validation with specific error messages
-    if (!user) {
+    if (!userId) {
       toast.error(t("Authentication Error: Please log in to place an order"));
       return;
     }
@@ -466,6 +544,7 @@ const CheckoutPage: React.FC = () => {
     //   return;
     // }
 
+    submitting.current = true;
     setLoading(true);
 
     try {
@@ -476,7 +555,7 @@ const CheckoutPage: React.FC = () => {
         try {
           // Create new address
           const addressData = {
-            user: user._id,
+            user: userId,
             name: `${billingData.firstName.trim()} ${billingData.lastName.trim()}`,
             phone: billingData.phone.trim(),
             address: `${billingData.address1.trim()}${
@@ -484,7 +563,7 @@ const CheckoutPage: React.FC = () => {
             }`,
             city: billingData.city.trim(),
             state: billingData.state?.trim() || "",
-            zipCode: billingData.zipCode?.trim() || "",
+            zipCode: billingData.zipCode?.trim() || undefined,
             country: billingData.country,
             isDefault: false,
             type: "Shipping" as const,
@@ -574,61 +653,22 @@ const CheckoutPage: React.FC = () => {
           installation: !!item.installation,
         }));
 
-      const orderData: any = {
-        user: user._id,
+      const orderData: CheckoutData = {
         shippingAddress: shippingAddressId,
         paymentMethod,
         store: storeId,
-        itemsPrice: subtotal,
-        shippingPrice: shippingFee,
-        taxPrice: 0, // You can calculate tax if needed
-        totalPrice: grandTotal,
-        couponCode: appliedCoupon ? appliedCoupon.code : undefined,
+        couponCode: appliedCoupon?.code,
         pointsToRedeem: pointsApplied,
+        ...(orderItemsPayload.length ? { orderItems: orderItemsPayload.map(item => ({
+          product: item.product || "", quantity: item.quantity,
+        })) } : {}),
+        ...(collectionItemsPayload.length ? { collectionItems: collectionItemsPayload.map(item => ({
+          collection: item.collection || "", quantity: item.quantity, installation: item.installation,
+        })) } : {}),
       };
-
-      if (orderItemsPayload.length > 0) {
-        orderData.orderItems = orderItemsPayload;
-      }
-
-      if (collectionItemsPayload.length > 0) {
-        orderData.collectionItems = collectionItemsPayload;
-      }
-
-      // Create order
-      const order = await createOrder(orderData);
-
-      if (order) {
-        await fetchCart();
-
-        // Online payment (Paymob card / installments / Tabby / Tamara): get a
-        // payment session and hand off to the hosted page. Falls back to
-        // confirmation if the gateway isn't configured, so the order is never lost.
-        const onlineGateways = ["paymob", "paymob_installment", "tabby", "tamara"];
-        if (onlineGateways.includes(paymentMethod)) {
-          try {
-            const { data } = await axiosInstance.post("/payments/create-intent", {
-              orderId: order._id,
-              paymentMethod,
-            });
-            // Paymob returns iframeUrl; Tabby/Tamara return paymentUrl.
-            const redirectUrl =
-              data?.payment?.iframeUrl || data?.payment?.paymentUrl;
-            if (redirectUrl) {
-              window.location.href = redirectUrl;
-              return;
-            }
-          } catch (payErr) {
-            console.error("Payment init failed:", payErr);
-            toast.error(t("Couldn't start the payment — your order was saved as pending."));
-          }
-        }
-
-        toast.success(t("Order placed successfully!"));
-        navigate(`/order-confirmation/${order._id}`);
-      } else {
-        throw new Error("Order creation returned no data");
-      }
+      const pending = { userId, key: crypto.randomUUID(), data: orderData };
+      savePendingCheckout(pending, true);
+      await placeCheckout(pending);
     } catch (error: any) {
       console.error("Order placement error:", error);
 
@@ -688,12 +728,30 @@ const CheckoutPage: React.FC = () => {
 
       toast.error(errorMessage);
     } finally {
+      submitting.current = false;
       setLoading(false);
     }
   };
 
   if (!user) {
     return <PleaseLogin />;
+  }
+
+  if (pendingCheckout && pendingCheckout.userId === userId) {
+    return (
+      <div className="min-h-screen bg-[var(--bg)]">
+        <Header />
+        <main className="shell py-16">
+          <h1 className="mb-4 text-2xl font-bold">{t("Confirm your pending checkout")}</h1>
+          <p className="mb-6">{t("Retry the same order after a lost or slow response.")}</p>
+          <button type="button" disabled={loading} onClick={() => void retryCheckout(pendingCheckout)}
+            className="rounded-md bg-[#FFD600] px-6 py-3 font-medium text-[#333333] disabled:opacity-50">
+            {t("Check order")}
+          </button>
+        </main>
+        <Footer />
+      </div>
+    );
   }
 
   if (cartItems.length === 0 && !loading) {
@@ -1047,8 +1105,7 @@ const CheckoutPage: React.FC = () => {
                           })
                         }
                         className="w-full px-2 sm:px-3 py-2 text-sm border border-[var(--border)] rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                        required
-                      />
+                                              />
                     </div>
                   </div>
 

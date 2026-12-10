@@ -27,12 +27,13 @@ const storage = multer.memoryStorage();
   Configurable, because the person who needs it raised one day should not have
   to wait for a deploy to raise it.
 */
-const MAX_UPLOAD_MB = Number(process.env.UPLOAD_MAX_MB) || 20;
+const configuredUploadMb = Number(process.env.UPLOAD_MAX_MB);
+const MAX_UPLOAD_MB = Number.isFinite(configuredUploadMb) && configuredUploadMb > 0 ? configuredUploadMb : 20;
 
 const upload = multer({
   storage,
   limits: {
-    fileSize: MAX_UPLOAD_MB * 1024 * 1024,
+    fileSize: Math.max(1, Math.floor(MAX_UPLOAD_MB * 1024 * 1024)),
     files: 1,
   },
   fileFilter: (req, file, cb) => {
@@ -45,10 +46,23 @@ const upload = multer({
     ) {
       cb(null, true);
     } else {
-      cb(new Error("Only image and video files are allowed"), false);
+      cb(Object.assign(new Error("Only image and video files are allowed"), { code: "UNSUPPORTED_UPLOAD_TYPE" }));
     }
   },
 });
+
+const oneMediaFile = upload.single("image");
+function readMediaFile(req, res, next) {
+  oneMediaFile(req, res, error => {
+    if (error?.code === "LIMIT_FILE_SIZE") {
+      return res.status(413).json({ success: false, message: `File too large. Maximum size is ${MAX_UPLOAD_MB}MB.` });
+    }
+    if (error instanceof multer.MulterError || error?.code === "UNSUPPORTED_UPLOAD_TYPE") {
+      return res.status(400).json({ success: false, message: error.message });
+    }
+    next(error);
+  });
+}
 
 // Configure Cloudinary once at startup. No hardcoded fallbacks — the
 // previous fallback values were a committed secret.
@@ -109,7 +123,7 @@ router.post(
   "/migration/push",
   protectRoute,
   adminRoute,
-  upload.single("image"),
+  readMediaFile,
   pushImageMigration
 );
 
@@ -125,24 +139,12 @@ router.post(
   rather than per address, so a shop's staff working from one office are not
   counted as one uploader.
 */
-router.post("/upload", protectRoute, uploadLimiter, upload.single("image"), async (req, res) => {
+router.post("/upload", protectRoute, uploadLimiter, readMediaFile, async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({
         success: false,
         message: "No file uploaded.",
-      });
-    }
-
-    // Checked before reaching out, so the answer names the cause instead of
-    // relaying a provider error. 503, not 500: nothing is broken, the server
-    // is simply not set up for this yet.
-    if (!uploadsConfigured()) {
-      return res.status(503).json({
-        success: false,
-        message:
-          "Image uploads aren't set up on this server. Add CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET to the server settings, then try again.",
-        code: "UPLOADS_NOT_CONFIGURED",
       });
     }
 
@@ -178,6 +180,18 @@ router.post("/upload", protectRoute, uploadLimiter, upload.single("image"), asyn
       });
     }
 
+    // Checked before reaching out, so the answer names the cause instead of
+    // relaying a provider error. 503, not 500: nothing is broken, the server
+    // is simply not set up for this yet.
+    if (!uploadsConfigured()) {
+      return res.status(503).json({
+        success: false,
+        message:
+          "Image uploads aren't set up on this server. Add CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET to the server settings, then try again.",
+        code: "UPLOADS_NOT_CONFIGURED",
+      });
+    }
+
     console.log("Starting Cloudinary upload...");
 
     const resourceType = kind;
@@ -207,14 +221,6 @@ router.post("/upload", protectRoute, uploadLimiter, upload.single("image"), asyn
     });
   } catch (error) {
     console.error("Error uploading file:", error);
-
-    // Handle multer errors specifically
-    if (error.code === "LIMIT_FILE_SIZE") {
-      return res.status(400).json({
-        success: false,
-        message: `File too large. Maximum size is ${MAX_UPLOAD_MB}MB.`,
-      });
-    }
 
     res.status(500).json({
       success: false,

@@ -34,7 +34,7 @@ const AllVendors: React.FC = () => {
     try {
       await updateVendorStatus(vendorId, newStatus);
       toast.success(t("vendorManagement.messages.statusUpdateSuccess", { status: newStatus }));
-    } catch (error) {
+    } catch {
       toast.error(t("vendorManagement.messages.statusUpdateError"));
     }
   };
@@ -44,7 +44,7 @@ const AllVendors: React.FC = () => {
       try {
         await safeDeleteVendor(vendorId);
         toast.success(t("vendorManagement.messages.deleteSuccess"));
-      } catch (error) {
+      } catch {
         toast.error(t("vendorManagement.messages.deleteError"));
       }
     }

@@ -372,7 +372,7 @@ const StripItem: React.FC<BranchProps> = ({ node, onPick }) => {
  * on its own page, in the menu, in search and in breadcrumbs. Leave it out and
  * the real name is used.
  */
-export const BAR_DEPARTMENTS: {
+const BAR_DEPARTMENTS: {
   slug: string;
   short?: string;
   shortAr?: string;
@@ -736,10 +736,6 @@ export const CategoryBar: React.FC = () => {
     onBand.map((node) => node.label).join("|") + `|+${underMore.length}`
   );
 
-  // Nothing to show until the catalogue has loaded — and an empty strip would
-  // otherwise render as a bare line under the nav row.
-  if (!departments.length) return null;
-
   const pick = (id: string) =>
     navigate(`/products?category=${encodeURIComponent(id)}`);
 
@@ -806,7 +802,7 @@ export const CategoryBar: React.FC = () => {
       ref={rowRef}
       /* The starting size, and the one that stands if the measurement never
          runs. The hook writes an inline size, which wins over this. */
-      className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5 py-2 text-[12px]"
+      className="flex min-h-[46px] flex-wrap items-center justify-center gap-x-2 gap-y-1.5 py-2 text-[12px]"
     >
       {items}
     </ul>

@@ -17,7 +17,7 @@ import {
   useInstallationServiceStore,
   type InstallationService,
 } from "../../stores/installationService.store";
-import { slideIcon } from "../../components/manus/icons";
+import { slideIcon } from "../../components/manus/slideIcons";
 import HeroSlideModal from "../../components/admin/HeroSlideModal";
 import InstallationServiceModal from "../../components/admin/InstallationServiceModal";
 

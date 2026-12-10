@@ -49,11 +49,9 @@ export class MongoRateLimitStore {
   }
 
   /**
-   * The limiter runs before the DB-connect middleware in app.js, and
-   * bufferCommands is off, so a query issued while disconnected throws
-   * immediately. Skip the store in that case: during a Mongo outage nothing
-   * behind the limiter can succeed anyway, and a throw here would turn a
-   * database blip into a 500 on every single route.
+   * Do not issue Mongoose queries while the driver is disconnected. The
+   * storefront waits for Mongo before reaching its limiter. Status routes
+   * must still report readiness while Mongo is unavailable.
    */
   get available() {
     return mongoose.connection.readyState === 1;
@@ -74,18 +72,19 @@ export class MongoRateLimitStore {
       const live = await RateLimitHit.findOneAndUpdate(
         { key: scoped, expiresAt: { $gt: new Date(now) } },
         { $inc: { count: 1 } },
-        { new: true }
+        { returnDocument: "after" }
       );
       if (live) {
         return { totalHits: live.count, resetTime: live.expiresAt };
       }
 
       // No live window — either the key is new or the previous window lapsed.
-      // The upsert covers both: it overwrites an expired row in place.
+      // Match only expired windows so a concurrent opener cannot reset a
+      // counter another request already started.
       const opened = await RateLimitHit.findOneAndUpdate(
-        { key: scoped },
-        { $set: { count: 1, expiresAt: resetTime } },
-        { new: true, upsert: true }
+        { key: scoped, expiresAt: { $lte: new Date(now) } },
+        { $set: { count: 1, expiresAt: resetTime }, $setOnInsert: { key: scoped } },
+        { returnDocument: "after", upsert: true }
       );
       return { totalHits: opened.count, resetTime: opened.expiresAt };
     } catch (error) {
@@ -94,9 +93,9 @@ export class MongoRateLimitStore {
       // just join it.
       if (error.code === 11000) {
         const raced = await RateLimitHit.findOneAndUpdate(
-          { key: scoped },
+          { key: scoped, expiresAt: { $gt: new Date(now) } },
           { $inc: { count: 1 } },
-          { new: true }
+          { returnDocument: "after" }
         );
         if (raced) {
           return { totalHits: raced.count, resetTime: raced.expiresAt };

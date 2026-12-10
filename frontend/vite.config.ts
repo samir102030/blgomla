@@ -2,6 +2,23 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 
+if (process.env.VERCEL_ENV === "preview" || process.env.BELGMLA_DEPLOYMENT_ENV === "staging") {
+  const staged = process.env.VITE_API_URL;
+  const expected = process.env.BELGMLA_STAGING_API_ORIGIN;
+  const invalid = (value: string | undefined) => {
+    try {
+      const url = new URL(value ?? "");
+      return url.protocol !== "https:" || url.username || url.password || url.search || url.hash ||
+        ["www.belgmla.com", "belgmla.com", "blgomla-api.vercel.app", "blgomla.vercel.app"].includes(url.hostname);
+    } catch { return true; }
+  };
+  if (process.env.BELGMLA_DEPLOYMENT_ENV !== "staging" || invalid(staged) || invalid(expected) ||
+      new URL(staged!).origin !== new URL(expected!).origin || new URL(expected!).pathname !== "/" ||
+      !/^\/api\/?$/.test(new URL(staged!).pathname)) {
+    throw new Error("Preview build requires an explicit, isolated HTTPS staging API");
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [

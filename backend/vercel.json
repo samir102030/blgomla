@@ -1,4 +1,5 @@
 {
+  "git": { "deploymentEnabled": { "codex/belgmla-rc2": false, "codex/belgmla-rc3": false, "codex/belgmla-rc4": false, "codex/belgmla-search-v6-release": false, "codex/belgmla-core-release": false, "codex/belgmla-product-intelligence": false } },
   "routes": [
     {
       "src": "/(.*)",

@@ -7,7 +7,7 @@ import {
   type InstallationService,
   type InstallationFeature,
 } from "../../stores/installationService.store";
-import { SLIDE_ICON_KEYS, slideIcon } from "../manus/icons";
+import { SLIDE_ICON_KEYS, slideIcon } from "../manus/slideIcons";
 import ImageField from "./ImageField";
 import LinkPicker from "./LinkPicker";
 

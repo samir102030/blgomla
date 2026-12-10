@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 // import { Product } from "../types/product.type";
 import { axiosInstance } from "../lib/axios";
-import { trackBehavior } from "../lib/analytics";
+import { productSearchAttribution, trackBehavior } from "../lib/analytics";
 import type { Product } from "../types/product.type";
 
 interface PaginatedResult<T> {
@@ -22,9 +22,13 @@ interface CartItem {
   _id?: string;
 }
 
+let latestProductRequest = 0;
+let latestManagedRequest = 0;
+
 interface ProductStore {
   products: Product[];
   product?: Product;
+  productLookup?: { reference: string; loading: boolean; failed?: boolean };
   paginated?: PaginatedResult<Product>;
   loading: boolean;
   error?: string;
@@ -114,7 +118,7 @@ export const useProductStore = create<ProductStore>()(
             { productId, quantity, installation }
           );
           set({ cart: data.cart, loading: false });
-          trackBehavior("add_to_cart", { product: productId });
+          trackBehavior("add_to_cart", { product: productId, meta: productSearchAttribution(productId) });
         } catch (error: any) {
           set({
             error: error?.response?.data?.message || error.message,
@@ -198,14 +202,17 @@ export const useProductStore = create<ProductStore>()(
        * categories the account is responsible for.
        */
       fetchManagedProducts: async (params = {}) => {
+        const request = ++latestManagedRequest;
         set({ loading: true, error: undefined });
         try {
           const { data } = await axiosInstance.get<PaginatedResult<Product>>(
             "/products/manage",
             { params }
           );
+          if (request !== latestManagedRequest) return;
           set({ products: data.data, paginated: data, loading: false });
         } catch (error: any) {
+          if (request !== latestManagedRequest) return;
           set({
             error: error?.response?.data?.message || error.message,
             loading: false,
@@ -229,23 +236,19 @@ export const useProductStore = create<ProductStore>()(
         }
       },
 
-      fetchProductById: async (productId: string) => {
-        set({ loading: true, error: undefined });
+      fetchProductById: async (reference: string) => {
+        const request = ++latestProductRequest;
+        set({ productLookup: { reference, loading: true } });
         try {
-          const { data } = await axiosInstance.get<any>(
-            `/products/${productId}`
-          );
-          console.log("fetchProductById response:", data);
-
-          // Handle different response formats
-          const product = data?.data?._id ? data.data : (data.product || data);
-          set({ product, loading: false });
-        } catch (error: any) {
-          console.error("fetchProductById error:", error);
-          set({
-            error: error?.response?.data?.message || error.message,
-            loading: false,
-          });
+          const key = encodeURIComponent(reference);
+          const path = /^[a-f\d]{24}$/i.test(reference) ? key : `slug/${key}`;
+          const { data } = await axiosInstance.get<{ data?: Product; product?: Product }>(`/products/${path}`);
+          if (request !== latestProductRequest) return;
+          const product = data.data ?? data.product;
+          set({ product, productLookup: { reference, loading: false, failed: !product } });
+        } catch {
+          if (request !== latestProductRequest) return;
+          set({ product: undefined, productLookup: { reference, loading: false, failed: true } });
         }
       },
 

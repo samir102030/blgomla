@@ -1,8 +1,7 @@
 // Build-time sitemap and robots generator.
 //
 // Fetches the public catalogue from the live API and writes public/sitemap.xml
-// and public/robots.txt. It NEVER throws — if the API is unreachable it falls
-// back to the static routes so the build cannot break over a sitemap.
+// and public/robots.txt. Strict builds abort if the feed or public origin is invalid.
 //
 // Config (env):
 //   SITE_URL          public site origin. SET THIS AT LAUNCH.
@@ -30,18 +29,14 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const OUT = resolve(__dirname, "../public/sitemap.xml");
-const ROBOTS_OUT = resolve(__dirname, "../public/robots.txt");
+const outputDirectory = process.env.SITEMAP_OUT_DIR || resolve(__dirname, "../public");
+const OUT = resolve(outputDirectory, "sitemap.xml");
+const ROBOTS_OUT = resolve(outputDirectory, "robots.txt");
 
-/*
-  The origin every URL in the sitemap is written against.
-
-  Defaults to where the shop actually is today rather than where it is going,
-  because a sitemap naming a domain that serves a different shop is worse than
-  one naming a temporary address. Set SITE_URL in the build environment the day
-  the real domain is connected — it is the only change needed here.
-*/
-const SITE_URL = (process.env.SITE_URL || "https://blgomla.vercel.app").replace(/\/$/, "");
+// Use the customer-facing origin in generated documents.
+const publicOrigin = "https://www.belgmla.com";
+const configuredUrl = new URL(process.env.SITE_URL || publicOrigin);
+const SITE_URL = configuredUrl.origin;
 
 /*
   In production VITE_API_URL is "/api" — correct for a browser on the site,
@@ -50,6 +45,18 @@ const SITE_URL = (process.env.SITE_URL || "https://blgomla.vercel.app").replace(
 */
 const RAW_API = (process.env.SITEMAP_API_URL || process.env.VITE_API_URL || "").replace(/\/$/, "");
 const API_URL = /^https?:\/\//.test(RAW_API) ? RAW_API : "https://blgomla-api.vercel.app/api";
+const staging = process.env.VERCEL_ENV === "preview" || process.env.BELGMLA_DEPLOYMENT_ENV === "staging";
+
+if (staging) {
+  const api = new URL(API_URL);
+  const allowed = process.env.BELGMLA_STAGING_API_ORIGIN;
+  const forbidden = ["www.belgmla.com", "belgmla.com", "blgomla-api.vercel.app", "blgomla.vercel.app"];
+  if (process.env.BELGMLA_DEPLOYMENT_ENV !== "staging" || api.protocol !== "https:" ||
+      api.origin !== allowed || forbidden.includes(api.hostname) || api.pathname !== "/api" ||
+      api.username || api.password || api.search || api.hash) {
+    throw new Error("[sitemap] staging requires an explicit isolated API");
+  }
+}
 
 const STATIC_ROUTES = [
   { path: "/", changefreq: "daily", priority: "1.0" },
@@ -88,38 +95,50 @@ const unwrap = (json) => {
   if (Array.isArray(json?.collections)) return json.collections;
   if (Array.isArray(json?.tree)) return json.tree;
   if (Array.isArray(json?.data?.data)) return json.data.data;
-  return [];
+  throw new Error("[sitemap] unexpected catalogue response");
 };
+
+const strict = staging || process.env.VERCEL_ENV === "production" || process.env.SITEMAP_STRICT === "1";
+
+if (strict && (SITE_URL !== publicOrigin || configuredUrl.href !== `${publicOrigin}/`)) {
+  throw new Error("[sitemap] strict builds require the canonical storefront origin");
+}
 
 const fetchJson = async (url) => {
-  try {
-    const res = await fetch(url, { headers: { Accept: "application/json" } });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
-  } catch (err) {
-    console.warn(`[sitemap] skip ${url}: ${err.message}`);
-    return null;
-  }
+  const res = await fetch(url, {
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(15_000),
+    redirect: "error",
+  });
+  if (!res.ok) throw new Error(`[sitemap] ${url}: HTTP ${res.status}`);
+  const payload = await res.json();
+  if (!payload || payload.success === false) throw new Error(`[sitemap] ${url}: unsuccessful catalogue response`);
+  return payload;
 };
 
-/**
- * Every product in one half of the catalogue, a page at a time.
- *
- * Asked for in pages of 500 rather than one request for ten thousand: the
- * catalogue is 11,797 products and a single response that size is a slow
- * request that fails as a unit, whereas a page that fails costs one page.
- */
-const fetchAllProducts = async (extra = "") => {
-  const out = [];
-  for (let page = 1; page <= 60; page += 1) {
-    const json = await fetchJson(
-      `${API_URL}/products/storefront?limit=500&page=${page}&sortBy=newest${extra}`
-    );
-    const rows = unwrap(json);
-    out.push(...rows);
-    if (!rows.length || out.length >= (json?.total ?? 0) || page >= (json?.pages ?? 1)) break;
+// The storefront caps each page at 100. Use the returned page count and
+// validate unique IDs so a partial crawl cannot publish a truncated sitemap.
+const fetchAllProducts = async (category) => {
+  const products = new Map();
+  const params = new URLSearchParams({ limit: "100", sortBy: "newest" });
+  if (category) params.set("category", category);
+  const maxPages = 500;
+  for (let page = 1; page <= maxPages; page += 1) {
+    params.set("page", String(page));
+    const json = await fetchJson(`${API_URL}/products/storefront?${params}`);
+    if (!Array.isArray(json.data) || !Number.isSafeInteger(json.total) ||
+        !Number.isSafeInteger(json.pages) || json.pages > maxPages || json.pages < 1) {
+      throw new Error("[sitemap] invalid catalogue pagination");
+    }
+    for (const product of json.data) {
+      if (product?._id) products.set(String(product._id), product);
+    }
+    if (page >= json.pages) {
+      if (products.size !== json.total) throw new Error("[sitemap] catalogue changed during crawl or a page was incomplete");
+      break;
+    }
   }
-  return out;
+  return [...products.values()];
 };
 
 const urlEntry = ({ path, changefreq, priority, lastmod }) =>
@@ -162,17 +181,17 @@ const main = async () => {
   }
 
   const [general, electronics, collectionsJson] = await Promise.all([
-    fetchAllProducts(""),
-    electronicsRoot ? fetchAllProducts(`&category=${electronicsRoot}`) : Promise.resolve([]),
+    fetchAllProducts(),
+    electronicsRoot ? fetchAllProducts(electronicsRoot) : Promise.resolve([]),
     fetchJson(`${API_URL}/collections?limit=1000`),
   ]);
 
   const seen = new Set();
   for (const p of [...general, ...electronics]) {
-    if (!p?._id || seen.has(String(p._id))) continue;
+    if (!p?._id || p.deleted || p.isActive === false || (p.approvalStatus && p.approvalStatus !== "approved") || seen.has(String(p._id))) continue;
     seen.add(String(p._id));
     entries.push({
-      path: `/product/${p._id}`,
+      path: `/product/${encodeURIComponent(p.slug || p._id)}`,
       changefreq: "weekly",
       priority: "0.8",
       lastmod: day(p.updatedAt),
@@ -207,7 +226,7 @@ const main = async () => {
   // robots.txt is written here too, so its Sitemap line can never again name a
   // different host from the one the sitemap was built for. It used to be a
   // hand-maintained file and it drifted to the old shop's domain.
-  const robots = [
+  const robots = staging ? "User-agent: *\nDisallow: /\n" : [
     "User-agent: *",
     "Allow: /",
     ...PRIVATE_PATHS.map((path) => `Disallow: ${path}`),
@@ -222,6 +241,6 @@ const main = async () => {
 };
 
 main().catch((err) => {
-  // Last-resort guard: never fail the build over a sitemap.
-  console.warn(`[sitemap] generation failed, keeping existing files: ${err.message}`);
+  console.error(`[sitemap] generation failed, keeping existing files: ${err.message}`);
+  if (strict) process.exitCode = 1;
 });

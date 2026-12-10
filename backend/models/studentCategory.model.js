@@ -93,7 +93,7 @@ const slugify = (value) =>
     .replace(/^-+|-+$/g, "")
     .slice(0, 80);
 
-studentCategorySchema.pre("save", async function (next) {
+studentCategorySchema.pre("save", async function () {
   if (this.isModified("name") || !this.slug) {
     const base = slugify(this.name) || "category";
     let candidate = base;
@@ -115,7 +115,6 @@ studentCategorySchema.pre("save", async function (next) {
     }
   }
 
-  next();
 });
 
 const StudentCategory =

@@ -18,9 +18,11 @@ import MobileTabBar from "./components/MobileTabBar";
 // ── Deferred (off the critical mobile path) ──
 // Chat widget, PWA install prompt, and analytics listener mount after first paint
 // so the home view's LCP isn't dragged down by socket.io / GA bootstrap.
+const GeneralSupportChat = lazy(() => import("./components/GeneralSupportChat"));
 const InstallPrompt = lazy(() => import("./components/InstallPrompt"));
 const RouteAnalytics = lazy(() => import("./components/RouteAnalytics"));
 const ExitIntentPopup = lazy(() => import("./components/ExitIntentPopup"));
+const SystemStatusPage = lazy(() => import("./pages/SystemStatusPage"));
 const SocialProofToast = lazy(() => import("./components/SocialProofToast"));
 
 // ── Error Boundary ──
@@ -209,6 +211,7 @@ function App() {
             element={<CollectionDetailPage />}
           />
           <Route path="/account" element={<MyAccountPage />} />
+          <Route path="/system-status" element={<SystemStatusPage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route
             path="/account/notifications"
@@ -260,6 +263,7 @@ function App() {
       <CompareBar />
       <FloatingActions />
       <Suspense fallback={null}>
+        {import.meta.env.VITE_WEB_ASSISTANT === "1" && <GeneralSupportChat />}
         <InstallPrompt />
         <ExitIntentPopup />
         <SocialProofToast />

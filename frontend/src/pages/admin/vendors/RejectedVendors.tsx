@@ -33,7 +33,7 @@ const RejectedVendors: React.FC = () => {
       try {
         await updateVendorStatus(vendorId, 'pending');
         toast.success(t('rejectedVendors.reactivateSuccess'));
-      } catch (error) {
+      } catch {
         toast.error(t('rejectedVendors.reactivateFailed'));
       }
     }
@@ -44,7 +44,7 @@ const RejectedVendors: React.FC = () => {
       try {
         await safeDeleteVendor(vendorId);
         toast.success(t('rejectedVendors.deleteSuccess'));
-      } catch (error) {
+      } catch {
         toast.error(t('rejectedVendors.deleteFailed'));
       }
     }

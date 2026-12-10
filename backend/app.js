@@ -1,10 +1,13 @@
+import { systemStatus } from "./utils/systemStatus.js";
 import dotenv from "dotenv";
 import express from "express";
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
+import { observeRuntime } from "./utils/runtimeMetrics.js";
 import connectDB from "./config/db.js";
+import { createDatabaseHealth } from "./utils/databaseHealth.js";
 import systemRoutes from "./routes/system.route.js";
 import socialWebhookRoutes from "./routes/socialWebhook.route.js";
 import { CLIENT_ORIGINS } from "./utils/socket.js";
@@ -12,6 +15,7 @@ import { trackVisitor } from "./middleware/analytics.middleware.js";
 import { comingSoonGate } from "./middleware/comingSoon.middleware.js";
 import { captureException } from "./utils/sentry.js";
 import { MongoRateLimitStore } from "./utils/rateLimitStore.js";
+import { inboxOrigin } from "./utils/inboxOrigin.js";
 import { initSentry } from "./utils/sentry.js";
 
 dotenv.config();
@@ -32,33 +36,20 @@ dotenv.config();
 */
 initSentry();
 
-// Cache the bootstrap promise (DB connect + role seed) so consecutive
-// requests on the same warm Lambda share the same handshake. Reset on
-// failure so a single transient hiccup doesn't pin a rejected promise
-// for the rest of the container's lifetime.
-let dbBootstrapPromise = null;
-const ensureDB = () => {
-  if (dbBootstrapPromise) return dbBootstrapPromise;
-  dbBootstrapPromise = connectDB()
-    .then(async () => {
-      const { seedRoles } = await import("./models/role.model.js");
-      await seedRoles();
-    })
-    .catch((err) => {
-      // Allow the next request to retry the handshake.
-      dbBootstrapPromise = null;
-      throw err;
-    });
-  return dbBootstrapPromise;
-};
+const database = createDatabaseHealth({
+  connect: connectDB,
+  seed: async () => {
+    const { seedRoles } = await import("./models/role.model.js");
+    await seedRoles();
+  },
+});
 
-// Kick off the DB connection at module load so /api/v1/health can report
-// "connected" without a request first. The .catch keeps the unhandled
-// rejection at bay; ensureDB() itself already resets on failure so the
-// next request will retry from scratch.
-ensureDB().catch((err) => console.error("Initial DB connect failed:", err.message));
+// Warm startup when possible. Readiness also awaits the actual connection, so
+// a check during a cold start can distinguish "waiting" from a failed handshake.
+void database.ensure().catch(() => {});
 
 const app = express();
+app.use(observeRuntime);
 
 // Vercel puts the function behind its edge proxy, so req.ip is the proxy's
 // address unless we trust one hop. Without this every visitor shares a single
@@ -90,6 +81,21 @@ const extraOrigins = (process.env.CLIENT_URL || "")
 // (blgomla-<hash>-<team>.vercel.app) without admitting strangers. Override
 // with VERCEL_PROJECT_PREFIX if the project is ever renamed.
 const vercelProjectPrefix = process.env.VERCEL_PROJECT_PREFIX || "blgomla";
+const isolatedDeployment = process.env.BELGMLA_DEPLOYMENT_ENV === "staging" || process.env.VERCEL_ENV === "preview";
+
+function stagingFrontendOrigin(value) {
+  try {
+    const url = new URL(value);
+    const productionHosts = ["belgmla.com", "www.belgmla.com", "inbox.belgmla.com", "blgomla.vercel.app", "blgomla-api.vercel.app"];
+    if (url.protocol === "https:" && value === url.origin && !productionHosts.includes(url.hostname)) {
+      return url.origin;
+    }
+  } catch {
+    // A missing or invalid value leaves browser access closed.
+  }
+}
+
+const stagingOrigin = isolatedDeployment ? stagingFrontendOrigin(process.env.BELGMLA_STAGING_FRONTEND_ORIGIN) : undefined;
 
 const allowedOrigins = [
   "http://localhost:5173",
@@ -105,6 +111,7 @@ const allowedOrigins = [
 ].filter(Boolean);
 
 const isOriginAllowed = (origin) => {
+  if (isolatedDeployment) return origin === stagingOrigin;
   return allowedOrigins.some((allowed) => {
     if (allowed.includes("*")) {
       // `[^.]*` keeps the wildcard inside a single DNS label, so
@@ -122,15 +129,15 @@ const isOriginAllowed = (origin) => {
 app.use(
   cors((req, callback) => {
     const origin = req.get("origin");
-    const fromInbox = origin === "https://inbox.belgmla.com";
+    const fromInbox = origin && origin === inboxOrigin();
     if (origin && !isOriginAllowed(origin) && !(fromInbox && /^\/api\/social-inbox(?:\/|$)/.test(req.path))) {
-      return callback(new Error("Not allowed by CORS"));
+      return callback(Object.assign(new Error("Not allowed by CORS"), { status: 403 }));
     }
     return callback(null, {
       origin: true,
       credentials: true,
       methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-      allowedHeaders: ["Content-Type", "Authorization"],
+      allowedHeaders: ["Content-Type", "Authorization", "Idempotency-Key"],
     });
   }),
 );
@@ -155,32 +162,30 @@ app.use(
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 app.use(cookieParser());
 
-// Lightweight ping for keep-warm cron — runs BEFORE the DB middleware so
-// it returns instantly without forcing a Mongo connection.
-app.get("/api/_ping", (req, res) => {
-  res.json({ ok: true, ts: Date.now() });
+const healthIdentity = () => ({
+  service: "blgomla-api",
+  uptime: Math.round(process.uptime()),
+  commit: (process.env.VERCEL_GIT_COMMIT_SHA || process.env.BELGMLA_REVISION || "unknown").slice(0, 7),
+  env: process.env.VERCEL_ENV || "local",
+  ts: new Date().toISOString(),
 });
 
-// Health endpoint — DB-aware, suitable for uptime monitors.
-// Returns 503 if Mongo isn't connected so a monitor can page on it.
-app.get("/api/v1/health", async (req, res) => {
-  // mongoose imported lazily so this still works before connectDB resolves
-  const { default: mongoose } = await import("mongoose");
-  const dbState = mongoose.connection.readyState; // 0 disconnected, 1 connected
-  const ok = dbState === 1;
-  res.status(ok ? 200 : 503).json({
-    ok,
-    service: "blgomla-api",
-    uptime: Math.round(process.uptime()),
-    db: ["disconnected", "connected", "connecting", "disconnecting"][dbState] ?? "unknown",
-    // Which commit is actually serving. Vercel injects these at build time.
-    // Without it there is no way to tell a successful deploy from a failed one
-    // that left the previous build running — the symptom that cost us an
-    // afternoon of chasing a "deployed" fix that was never live.
-    commit: (process.env.VERCEL_GIT_COMMIT_SHA || "unknown").slice(0, 7),
-    env: process.env.VERCEL_ENV || "local",
-    ts: new Date().toISOString(),
-  });
+// Liveness stays independent of Mongo, including when the process is warming.
+app.get(["/api/_ping", "/api/v1/live"], (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ ok: true, ...healthIdentity(), ts: req.path === "/api/_ping" ? Date.now() : new Date().toISOString() });
+});
+
+// Retain the original monitor path. Readiness requires a bounded real ping.
+app.get(["/api/v1/health", "/api/v1/ready"], async (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  try {
+    await database.ready();
+    return res.json({ ok: true, ...healthIdentity(), db: "connected" });
+  } catch {
+    res.set("Retry-After", "5");
+    return res.status(503).json({ ok: false, ...healthIdentity(), db: "unavailable" });
+  }
 });
 
 /**
@@ -243,23 +248,25 @@ const migrationLimiter = rateLimit({
   store: new MongoRateLimitStore({ prefix: "rl:migration" }),
 });
 
+app.get("/api/v1/system-status", limiter, async (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  const result = await systemStatus(database, healthIdentity());
+  return res.status(result.ok ? 200 : 503).json(result);
+});
+app.use(async (req, res, next) => {
+  try {
+    await database.ensure();
+    next();
+  } catch {
+    res.set({ "Retry-After": "5", "Cache-Control": "no-store" });
+    res.status(503).json({ success: false, message: "Database temporarily unavailable. Please retry shortly." });
+  }
+});
+
 app.use(limiter);
 // A string prefix rather than the regex above: app.use() treats a RegExp
 // differently across Express majors, and this mount has to be exact.
 app.use("/api/upload/migration", migrationLimiter);
-
-app.use(async (req, res, next) => {
-  try {
-    await ensureDB();
-    next();
-  } catch (err) {
-    // DB is genuinely unavailable — distinguish 503 from a generic 500
-    // so monitors page on it and clients can present a retry UI.
-    err.status = 503;
-    err.message = "Database temporarily unavailable. Please retry shortly.";
-    next(err);
-  }
-});
 
 app.use(comingSoonGate);
 

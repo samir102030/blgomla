@@ -1,3 +1,4 @@
+import { inboxOrigin } from "../utils/inboxOrigin.js";
 import InboxTraining from "../models/inboxTraining.model.js";
 import { trainingKey } from "../utils/inboxTraining.js";
 import express from "express";
@@ -24,7 +25,6 @@ router.use((_req, res, next) => {
 router.use(rejectForeignInboxWrites);
 router.post("/login", loginInbox);
 router.post("/activate", activateMember);
-const imageOrigin = "https://inbox.belgmla.com";
 const imagePath = "/api/social-inbox/media/";
 router.get("/media/:key", async (req, res, next) => {
   if (!/^[a-f0-9]{48}$/.test(req.params.key)) return res.sendStatus(404);
@@ -173,7 +173,7 @@ router.post("/images", uploadLimiter, (req, res, next) => {
     key, contentType, bytes: req.file.buffer,
     expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
   });
-  res.status(201).json({ url: imageOrigin + imagePath + key });
+  res.status(201).json({ url: inboxOrigin() + imagePath + key });
 }));
 
 router.get("/training", requireInboxOwner, handle(async (_req, res) => {
@@ -230,7 +230,7 @@ router.post("/:id/replies", handle(async (req, res) => {
   let image;
   try { if (imageUrl) image = new URL(imageUrl); } catch { /* Reject malformed links below. */ }
   if ((Boolean(text) === Boolean(imageUrl)) || text.length > replyMaxLength ||
-      (imageUrl && (imageUrl.length > 2000 || image?.origin !== imageOrigin || !image.pathname.startsWith(imagePath) || !/^[a-f0-9]{48}$/.test(image.pathname.slice(imagePath.length)) || image.search || image.hash || image.username || image.password)) ||
+      (imageUrl && (imageUrl.length > 2000 || image?.origin !== inboxOrigin() || !image.pathname.startsWith(imagePath) || !/^[a-f0-9]{48}$/.test(image.pathname.slice(imagePath.length)) || image.search || image.hash || image.username || image.password)) ||
       typeof requestId !== "string" || !/^[a-f0-9-]{36}$/i.test(requestId)) {
     return res.status(400).json({ code: "INVALID_REPLY" });
   }

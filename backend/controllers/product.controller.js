@@ -1,3 +1,14 @@
+import { catalogueAliasPlan } from "./catalogueAlias.controller.js";
+import { knowledgeEnabled, KNOWLEDGE_COLLECTION } from "../utils/catalogueKnowledge.js";
+import { catalogueComponentQuery, catalogueDiscovery } from "../utils/catalogueDiscovery.js";
+import { findCatalogueTitles, findModelTitlePrefix, findTitlePrefixes } from "../utils/catalogueTitleIndex.js";
+import { deviceExclusion } from "../utils/catalogueProductType.js";
+import { classifyCatalogueCandidates, parseTechnicalFilter, partialIdentityIds, rankBilingualTitle, understandCatalogueV3, v3SearchPlan } from "../utils/catalogueV3.js";
+import { advancedSearchEnabled, exactCatalogueIds, exactIdentifier } from "../utils/catalogueIdentity.js";
+import { understoodSearchPlan, understandCatalogueQuery } from "../utils/catalogueUnderstanding.js";
+import { catalogueFacets } from "../utils/catalogueFacets.js";
+import { catalogueTiming } from "../utils/catalogueTiming.js";
+import { indexedCandidates, mergeIndexedCatalogue } from "../utils/catalogueIndex.js";
 import Product from "../models/product.model.js";
 import { catalogueRank, catalogueSearch, productSearchClauses } from "../utils/catalogueSearch.js";
 import {
@@ -19,31 +30,185 @@ import Notification from "../models/notification.model.js";
 import BrandRequest from "../models/brandRequest.model.js";
 import CategoryRequest from "../models/categoryRequest.model.js";
 import Order from "../models/order.model.js";
+import { productUnitPrice } from "../utils/collectionPricing.js";
 import { logEventSafe } from "./event.controller.js";
 import { logAudit, diff } from "../utils/audit.js";
 import { categoryFilterValue, pooledCategoryIds } from "../utils/categoryTree.js";
 import mongoose from "mongoose";
 import { resolveProductStore } from "../utils/houseStore.js";
 
-const CATEGORY_VOCAB_TTL_MS = 5 * 60 * 1000;
-let categoryVocab = { at: 0, rows: null };
+const SEARCH_VOCAB_TTL_MS = 5 * 60 * 1000;
+let searchVocabulary = { expiresAt: 0, pending: null };
 
-const departmentNames = async () => {
-  const now = Date.now();
-  if (categoryVocab.rows && now - categoryVocab.at < CATEGORY_VOCAB_TTL_MS) {
-    return categoryVocab.rows;
+const loadSearchVocabulary = async () => {
+  if (searchVocabulary.expiresAt > Date.now()) return searchVocabulary.pending;
+  const pending = Promise.all([
+    Category.find({ deleted: { $ne: true } }).select("_id name nameAr").lean(),
+    Brand.find({ isActive: true, deleted: { $ne: true } }).select("_id name nameAr").lean(),
+  ]);
+  searchVocabulary = { expiresAt: Date.now() + SEARCH_VOCAB_TTL_MS, pending };
+  try {
+    return await pending;
+  } catch (error) {
+    if (searchVocabulary.pending === pending) searchVocabulary.expiresAt = 0;
+    throw error;
   }
-  const rows = await Category.find({ deleted: { $ne: true } })
-    .select("_id name nameAr")
-    .lean();
-  categoryVocab = { at: now, rows };
-  return rows;
 };
 
-const buildSearchFilter = async (raw) => {
+const buildSearchFilter = async (raw, { managed = false, hybrid = false, timing } = {}) => {
+  const intentDone = timing?.start("intent");
   const search = catalogueSearch(raw);
-  if (!search.tokens.length) return null;
-  return { clauses: productSearchClauses(search, await departmentNames()), rank: catalogueRank(search) };
+  intentDone?.();
+  if (!search.tokens.length && search.maxPrice === undefined) return null;
+  const vocabularyDone = timing?.start("vocabulary");
+  const [departments, brands] = search.tokens.length ? await loadSearchVocabulary() : [];
+  vocabularyDone?.();
+  const filtersDone = timing?.start("match_plan");
+  let clauses = productSearchClauses(search, departments, brands, { includeDescription: managed });
+  if (managed && /^[a-f\d]{24}$/i.test(String(raw).trim())) {
+    clauses = [{ $or: [{ _id: new mongoose.Types.ObjectId(String(raw).trim()) }, { $and: clauses }] }];
+  }
+  filtersDone?.();
+  const candidates = hybrid ? await indexedCandidates(raw, search, [departments, brands], timing) : [];
+  const rankingDone = timing?.start("rank_plan");
+  const lexicalRank = catalogueRank(search);
+  const rank = !managed && knowledgeEnabled() ? rankBilingualTitle(raw, lexicalRank) : lexicalRank;
+  const plan = { ...mergeIndexedCatalogue(clauses, rank, candidates), maxPrice: search.maxPrice };
+  rankingDone?.();
+  return plan;
+};
+
+const publicSearchScope = (deleted) => ({
+  isActive: true, deleted, approvalStatus: "approved", audience: ANY_AUDIENCE,
+});
+
+const advancedPublicPlan = async (raw, deleted, { autocomplete = false, timing } = {}) => {
+  if (!raw || !advancedSearchEnabled()) return null;
+  const v5 = process.env.CATALOGUE_SEARCH_V5 === "true";
+  const v6 = process.env.CATALOGUE_SEARCH_V6 === "true";
+  const identifier = exactIdentifier(raw);
+  if (identifier) {
+    const done = timing?.start("mongo_identity");
+    let ids = await exactCatalogueIds(Product, identifier, publicSearchScope(deleted));
+    if (!ids.length && knowledgeEnabled() && identifier.type !== "sku") {
+      ids = await partialIdentityIds(Product, identifier.token, publicSearchScope(deleted), { exact: true });
+    }
+    done?.();
+    if (ids?.length || (identifier.type && ids)) {
+      return { clauses: [{ _id: { $in: ids } }], rank: null, exact: identifier.type ?? "identifier" };
+    }
+  }
+  if (autocomplete) {
+    const ids = knowledgeEnabled() ? await partialIdentityIds(Product, raw, publicSearchScope(deleted)) : [];
+    if (ids.length) return { clauses: [{ _id: { $in: ids } }], rank: null };
+    if (v5) {
+      const started = timing?.start("mongo_prefix");
+      const prefix = await findTitlePrefixes(Product, KNOWLEDGE_COLLECTION, raw, publicSearchScope(deleted));
+      started?.();
+      return { clauses: [{ _id: { $in: prefix } }], rank: null };
+    }
+    return null;
+  }
+  const v3 = knowledgeEnabled();
+  const v4 = process.env.CATALOGUE_SEARCH_V4 === "true";
+  if (v4) {
+    const started = timing?.start("mongo_title");
+    if (v5) {
+      const label = String(raw).trim();
+      const literal = await Product.find({
+        ...publicSearchScope(deleted), $or: [{ name: label }, { nameAr: label }],
+      }).select("_id").limit(61).lean();
+      if (literal.length && literal.length <= 60) {
+        started?.();
+        return { clauses: [{ _id: { $in: literal.map(row => row._id) } }], rank: null, exact: "title" };
+      }
+    }
+    const titles = await findCatalogueTitles(Product, KNOWLEDGE_COLLECTION, raw, publicSearchScope(deleted));
+    started?.();
+    if (titles.length) return { clauses: [{ _id: { $in: titles } }], rank: null, exact: "title" };
+    if (v5 && !/(?:^|\s)(?:عايز|محتاج|عاوز|i need|i want|compatible with|متوافق)(?:\s|$)/iu.test(raw)) {
+      const startTypo = timing?.start("mongo_typo");
+      const scope = publicSearchScope(deleted);
+      let corrected = await findCatalogueTitles(Product, KNOWLEDGE_COLLECTION, raw, scope, { fuzzy: true });
+      if (v6 && !corrected.length) corrected = await findModelTitlePrefix(Product, KNOWLEDGE_COLLECTION, raw, scope);
+      startTypo?.();
+      if (corrected.length) return { clauses: [{ _id: { $in: corrected } }], rank: null, exact: "spelling" };
+    }
+  }
+  const technicalModel = v4 && /\d\s*(?:poe|ports?|mp|gb|watts?|ميجا|وات|منافذ)/iu.test(raw)
+    ? String(raw).match(/\b[a-z]{2,12}-[a-z0-9][a-z0-9./-]*\d[a-z0-9./-]*\b/i)?.[0]
+    : undefined;
+  const understood = v3 ? understandCatalogueV3(technicalModel ? `عايز ${raw}` : raw) : understandCatalogueQuery(raw);
+  if (understood?.responseOnly) return v3SearchPlan(understood);
+  if (v6 && /(?:لابتوب|لاب توب|laptop|notebook)/iu.test(raw)
+      && /(?:مناسب\s+لل(?:جيمز|جيمينج|ألعاب|العاب)|يشغ[ّ]?ل\s+(?:فيفا|fifa|ألعاب|العاب)|suitable for gaming|laptop\s+(?:to play|that can run))/iu.test(raw)) {
+    // The catalogue has no verified game-to-hardware requirements to compare
+    // against. The gaming category alone does not establish suitability.
+    return {
+      clauses: [{ _id: { $in: [] } }], rank: null,
+      understood: { intent: "suitability", category: "laptop" },
+      clarification: "gamingEvidence",
+    };
+  }
+  if (v4) {
+    const [categories] = await loadSearchVocabulary();
+    const discovery = v5 && catalogueDiscovery(raw, categories);
+    if (discovery && !understood?.compatibility) return discovery;
+    if (!understood?.compatibility && !Object.keys(understood?.specs ?? {}).length) {
+      const discovery = catalogueDiscovery(raw, categories) ?? catalogueComponentQuery(raw, categories);
+      if (discovery) return discovery;
+    }
+    if (!understood) {
+      const explicit = /(?:^|\s)(?:model|موديل)\s+([a-z0-9][a-z0-9./-]{1,70})(?=\s|$)/i.exec(String(raw));
+      if (explicit || /compatible with|يتوافق مع/i.test(raw)) {
+        return {
+          clauses: [{ _id: { $in: [] } }], rank: null, understood: { intent: explicit ? "specifications" : "compatibility" },
+          clarification: explicit ? "verifiedSpecs" : "targetModel",
+        };
+      }
+      const corrected = v5 ? [] : await findCatalogueTitles(Product, KNOWLEDGE_COLLECTION, raw, publicSearchScope(deleted), { fuzzy: true });
+      if (corrected.length === 1) return { clauses: [{ _id: corrected[0] }], rank: null, exact: "spelling" };
+    }
+  }
+  if (!understood) return v3 ? catalogueAliasPlan(raw) : null;
+  if (!understood.compatibility) {
+    const text = String(raw).trim();
+    const fullTitle = !Object.keys(understood.specs).length || text.split(/\s+/u).length >= 7
+      ? text : null;
+    const referencePattern = !understood.usage ? catalogueSearch(raw).referenceExact : null;
+    const reference = referencePattern && (!Object.keys(understood.specs).length || text.split(/\s+/u).length >= 7)
+      ? referencePattern : null;
+    if (reference || fullTitle && !understood.usage && /^[^؟?]+$/u.test(fullTitle)) {
+      const exact = await Product.find({
+        ...publicSearchScope(deleted), $or: [
+          ...(fullTitle ? [{ name: fullTitle }, { nameAr: fullTitle }] : []),
+          ...(reference ? [{ name: reference }, { nameAr: reference }, { sku: reference }] : []),
+        ],
+      }).select("_id").lean();
+      if (exact.length) return {
+        clauses: [{ _id: { $in: exact.map(item => item._id) } },
+          ...(understood.available ? [{ stock: { $gte: understood.quantity ?? 1 } }] : [])],
+        rank: null, exact: "reference",
+      };
+    }
+  }
+  const vocabulary = await loadSearchVocabulary();
+  if (v5 && understood.category === "laptop" && /للجيمز|للجيمينج|\bgaming laptop\b/iu.test(raw)) {
+    understood.categories = ["Gaming Laptops", "Used Laptops"];
+    understood.preferredCategory = "Gaming Laptops";
+  }
+  const plan = v3 ? v3SearchPlan(understood, ...vocabulary) : understoodSearchPlan(understood, ...vocabulary);
+  if (technicalModel && plan.knowledge && !understood.compatibility) {
+    const identifier = exactIdentifier(`model ${technicalModel}`);
+    const scope = publicSearchScope(deleted);
+    const exact = identifier ? await exactCatalogueIds(Product, identifier, scope) : [];
+    const reviewed = await partialIdentityIds(Product, technicalModel, scope, { exact: true });
+    if (v5 && understood.model && exactIdentifier(`model ${understood.model}`)?.key === identifier?.key) {
+      plan.clauses = plan.clauses.filter(clause => !Object.hasOwn(clause, "searchModels"));
+    }
+    plan.clauses.push({ _id: { $in: [...exact, ...reviewed] } });
+  }
+  return plan;
 };
 
 const normalizeBulkPricing = (bulkPricing = []) => {
@@ -200,8 +365,8 @@ export const getAllProducts = controllerWrapper(
   async (req, res) => {
     const { page = 1, limit = 20, search, ...filters } = req.query;
     const filter = {};
-    const searchPlan = await buildSearchFilter(search);
-    if (searchPlan) filter.$and = searchPlan.clauses;
+    let searchPlan = await buildSearchFilter(search, { managed: Boolean(req.user) });
+    if (searchPlan?.clauses.length) filter.$and = [...searchPlan.clauses];
     // Searching by name reaches the unpublished section; browsing does not.
     if (searchPlan) filter.audience = ANY_AUDIENCE;
 
@@ -310,10 +475,43 @@ export const getAllProducts = controllerWrapper(
     if (filters.saleActive !== undefined) filter.saleActive = toBool(filters.saleActive);
     if (filters.deleted !== undefined) filter.deleted = toBool(filters.deleted);
     if (filters.approvalStatus) filter.approvalStatus = filters.approvalStatus;
-    if (filters.minPrice || filters.maxPrice) {
+    if (req.user && filters.hasPendingRequests === "true") filter.hasPendingRequests = true;
+    if (req.user && filters.dataQuality) {
+      const qualityChecks = {
+        arabic: { nameAr: { $in: [null, "", /^\s+$/] } },
+        english: { name: { $in: [null, "", /^\s+$/] } },
+        brand: { brand: null },
+        category: { category: null },
+        description: { description: { $in: [null, "", /^\s+$/] } },
+        image: { "images.0.url": { $in: [null, ""] } },
+        specifications: { "attributes.0": { $exists: false } },
+        price: { price: { $in: [null, 0] } },
+      };
+      if (typeof filters.dataQuality !== "string" || !Object.hasOwn(qualityChecks, filters.dataQuality)) {
+        return res.status(400).json({ success: false, message: "Invalid data-quality filter" });
+      }
+      (filter.$and ??= []).push(qualityChecks[filters.dataQuality]);
+    }
+    const identifier = search && knowledgeEnabled() ? exactIdentifier(search) : null;
+    if (identifier) {
+      const { $and: lexical = [], ...scope } = filter;
+      const searchClauseCount = searchPlan?.clauses.length ?? 0;
+      const preserved = lexical.slice(searchClauseCount);
+      if (!req.user) Object.assign(scope, publicSearchScope(false));
+      const ids = await exactCatalogueIds(Product, identifier, { ...scope, $and: preserved });
+      if (ids.length || identifier.type) {
+        searchPlan = { clauses: [{ _id: { $in: ids } }], rank: null };
+        filter.$and = [...searchPlan.clauses, ...preserved];
+      }
+    }
+    if (filters.minPrice || filters.maxPrice || searchPlan?.maxPrice !== undefined) {
       filter.price = {};
       if (filters.minPrice) filter.price.$gte = Number(filters.minPrice);
       if (filters.maxPrice) filter.price.$lte = Number(filters.maxPrice);
+      if (searchPlan?.maxPrice !== undefined) {
+        filter.price.$gt = 0;
+        filter.price.$lte = Math.min(filter.price.$lte ?? Infinity, searchPlan.maxPrice);
+      }
     }
 
     /*
@@ -361,6 +559,7 @@ export const getSearchSuggestions = controllerWrapper(
   "getSearchSuggestions",
   async (req, res) => {
     const raw = String(req.query.q ?? req.query.search ?? "").trim();
+    if (advancedSearchEnabled() || process.env.CATALOGUE_SEARCH_ENGINE === "meili") res.set("Cache-Control", "no-store");
     // Require 2+ chars so a single letter doesn't scan the whole catalog.
     if (raw.length < 2) {
       return res
@@ -370,6 +569,16 @@ export const getSearchSuggestions = controllerWrapper(
 
     const search = catalogueSearch(raw, { autocomplete: true });
     const rxs = search.tokens;
+    if (!rxs.length) {
+      return res.status(200).json({ success: true, products: [], brands: [], categories: [] });
+    }
+    let plan = await advancedPublicPlan(raw, { $ne: true }, { autocomplete: true });
+    if (!plan) {
+      const vocabulary = await loadSearchVocabulary();
+      const candidates = await indexedCandidates(raw, search, vocabulary);
+      plan = mergeIndexedCatalogue(productSearchClauses(search, ...vocabulary), catalogueRank(search), candidates);
+    }
+    const { clauses, rank } = plan;
 
     const productFilter = {
       isActive: true,
@@ -378,7 +587,8 @@ export const getSearchSuggestions = controllerWrapper(
       // Same rule as the full search: typing a name finds the product even
       // while its section is unpublished.
       audience: ANY_AUDIENCE,
-      $and: productSearchClauses(search),
+      $and: clauses,
+      ...(search.maxPrice === undefined ? {} : { price: { $gt: 0, $lte: search.maxPrice } }),
     };
 
     // Brands/categories: match any token on name or nameAr.
@@ -389,15 +599,15 @@ export const getSearchSuggestions = controllerWrapper(
     const [products, brands, categories] = await Promise.all([
       Product.aggregate([
         { $match: productFilter },
-        { $set: { relevance: catalogueRank(search) } },
+        ...(rank ? [{ $set: { relevance: rank } }] : []),
         { $sort: { relevance: -1, soldCount: -1, rating: -1, _id: 1 } },
         { $limit: 6 },
         { $project: { name: 1, nameAr: 1, slug: 1, price: 1, salePercentage: 1, saleActive: 1, images: 1 } },
       ]),
-      Brand.find(orNameFilter).select("name nameAr slug logo").limit(4).lean(),
+      Brand.find({ ...orNameFilter, isActive: true, deleted: { $ne: true } }).select("name nameAr slug logo").limit(4).lean(),
       // Products are findable while their section is unpublished; the section
       // itself is not something to suggest browsing into.
-      Category.find({ ...orNameFilter, isActive: true }).select("name nameAr slug").limit(4).lean(),
+      Category.find({ ...orNameFilter, isActive: true, deleted: { $ne: true } }).select("name nameAr slug").limit(4).lean(),
     ]);
 
     // Slim products to a single image so the dropdown payload stays small.
@@ -407,7 +617,7 @@ export const getSearchSuggestions = controllerWrapper(
       nameAr: p.nameAr,
       slug: p.slug,
       price: p.price,
-      salePrice: p.salePrice,
+      salePrice: productUnitPrice(p),
       saleActive: p.saleActive,
       image: p.images?.[0]?.url ?? null,
     }));
@@ -666,10 +876,20 @@ export const bulkUpdateProducts = controllerWrapper(
 export const getStorefrontProducts = controllerWrapper(
   "getStorefrontProducts",
   async (req, res) => {
+    const timing = catalogueTiming(res);
+    const parseDone = timing.start("parse");
     const {
       page = 1, limit = 20, search, category, brand,
-      minPrice, maxPrice, rating, sortBy, inStock, onSale, featured,
+      minPrice, maxPrice, rating, sortBy, inStock, onSale, featured, technical,
     } = req.query;
+    parseDone();
+    const inputs = [search, category, brand, minPrice, maxPrice, rating, sortBy, inStock, onSale, featured, technical];
+    const invalidNumbers = [minPrice, maxPrice, rating].some(value =>
+      value !== undefined && (!/^\d{1,9}(?:\.\d{1,4})?$/.test(value) || !Number.isFinite(Number(value))));
+    if (inputs.some(value => value !== undefined && (typeof value !== "string" || value.length > 320))
+        || invalidNumbers || [category, brand].some(value => value && !value.split(",").every(id => /^[a-f0-9]{24}$/i.test(id.trim())))) {
+      return res.status(400).json({ success: false, message: "Invalid search filters" });
+    }
 
     const query = {
       isActive: true,
@@ -677,8 +897,21 @@ export const getStorefrontProducts = controllerWrapper(
       approvalStatus: "approved",
     };
 
-    const searchPlan = await buildSearchFilter(search);
-    if (searchPlan) query.$and = searchPlan.clauses;
+    if (search && (advancedSearchEnabled() || process.env.CATALOGUE_SEARCH_ENGINE === "meili")) res.set("Cache-Control", "no-store");
+    const searchPlan = await advancedPublicPlan(search, false, { timing })
+      ?? await buildSearchFilter(search, { hybrid: !sortBy || sortBy === "relevance", timing });
+    const effectiveSort = sortBy && sortBy !== "relevance" ? sortBy : searchPlan?.sort ?? sortBy;
+    if (searchPlan?.clauses.length) query.$and = searchPlan.clauses;
+    if (process.env.CATALOGUE_SEARCH_V5 === "true" && search && !searchPlan?.exact) {
+      const family = searchPlan?.understood?.category ?? "";
+      const normalized = String(family).toLowerCase();
+      const device = /laptop/.test(normalized) ? "laptop" : /camera/.test(normalized) ? "camera"
+        : /printer/.test(normalized) ? "printer" : /router/.test(normalized) ? "router"
+          : /recorder/.test(normalized) ? "recorder"
+            : process.env.CATALOGUE_SEARCH_V6 === "true" && /access point/.test(normalized) ? "accessPoint" : null;
+      const exclusion = deviceExclusion(search, device);
+      if (exclusion) query.$and = [...(query.$and ?? []), exclusion];
+    }
     if (searchPlan) query.audience = ANY_AUDIENCE;
     // A category selected from the menu may be a branch rather than a leaf, and
     // products hang off the leaves. Matching the subtree is what makes clicking
@@ -715,15 +948,26 @@ export const getStorefrontProducts = controllerWrapper(
       query.salePercentage = { $gt: 0 };
     }
     if (rating) query.rating = { $gte: Number(rating) };
-    if (minPrice || maxPrice) {
+    if (minPrice || maxPrice || searchPlan?.maxPrice !== undefined || searchPlan?.minPrice !== undefined) {
       query.price = {};
       if (minPrice) query.price.$gte = Number(minPrice);
-      if (maxPrice) query.price.$lte = Number(maxPrice);
+      if (maxPrice) {
+        query.price.$lte = Number(maxPrice);
+        query.price.$gt = 0;
+      }
+      if (searchPlan?.minPrice !== undefined) {
+        query.price.$gte = Math.max(query.price.$gte ?? 0, searchPlan.minPrice);
+      }
+      if (searchPlan?.maxPrice !== undefined) {
+        query.price.$gt = 0;
+        if (searchPlan.maxPriceExclusive) query.price.$lt = searchPlan.maxPrice;
+        else query.price.$lte = Math.min(query.price.$lte ?? Infinity, searchPlan.maxPrice);
+      }
     }
 
-    const rank = searchPlan && (!sortBy || sortBy === "relevance") ? searchPlan.rank : null;
+    const rank = searchPlan && (!effectiveSort || effectiveSort === "relevance") ? searchPlan.rank : null;
     let sortOption = rank ? { soldCount: -1, rating: -1, _id: 1 } : { createdAt: -1, _id: 1 };
-    switch (sortBy) {
+    switch (effectiveSort) {
       case "price_asc": sortOption = { price: 1 }; break;
       case "price_desc": sortOption = { price: -1 }; break;
       case "newest": sortOption = { createdAt: -1 }; break;
@@ -733,49 +977,82 @@ export const getStorefrontProducts = controllerWrapper(
       case "name_desc": sortOption = { name: -1 }; break;
     }
 
+    // Stable pagination for products with the same price or import timestamp.
+    sortOption._id = sortOption._id ?? 1;
+
     const mongooseQuery = Product.find(query)
       .populate("brand", "name slug logo")
       .populate("category", "name nameAr slug")
       .sort(sortOption);
 
     const castFilter = mongooseQuery.cast(Product);
-    const filterForAggregation = castFilter.audience === undefined
+    let filterForAggregation = castFilter.audience === undefined
       ? { ...castFilter, ...HIDE_ELECTRONICS }
       : castFilter;
-    const result = rank
-      ? await paginateProducts({ filter: filterForAggregation, sort: sortOption, rank, page, limit })
-      : await paginateQuery(page, limit, mongooseQuery);
-
-    // Get facets (available filters) in parallel
-    const [brandFacets, categoryFacets, priceRange] = await Promise.all([
-      Product.aggregate([
-        { $match: filterForAggregation },
-        { $group: { _id: "$brand", count: { $sum: 1 } } },
-        { $match: { _id: { $ne: null } } },
-      ]),
-      Product.aggregate([
-        { $match: filterForAggregation },
-        { $group: { _id: "$category", count: { $sum: 1 } } },
-        { $match: { _id: { $ne: null } } },
-      ]),
-      Product.aggregate([
-        { $match: filterForAggregation },
-        { $group: { _id: null, min: { $min: "$price" }, max: { $max: "$price" } } },
-      ]),
+    const technicalFilter = parseTechnicalFilter(technical);
+    if (technical && (!searchPlan?.knowledge || !technicalFilter)) {
+      return res.status(400).json({ success: false, message: "Invalid technical filter for this search" });
+    }
+    let knowledge;
+    if (searchPlan?.knowledge) {
+      const knowledgeDone = timing.start("mongo_knowledge");
+      const candidateFilter = filterForAggregation;
+      const classified = await classifyCatalogueCandidates(Product, candidateFilter, { ...searchPlan.knowledge, selected: technicalFilter });
+      const candidates = classified.potential.concat(classified.alternatives).map(row => row.productId);
+      if (candidates.length) {
+        const preview = await paginateProducts({
+          filter: { ...candidateFilter, _id: { $in: candidates } },
+          limit: candidates.length, totalCount: candidates.length,
+        });
+        const dataById = new Map(preview.data.map(row => [String(row._id), row]));
+        const withProduct = rows => rows.flatMap(row => {
+          const product = dataById.get(String(row.productId));
+          return product ? [{ product, missing: row.missing }] : [];
+        });
+        classified.potential = withProduct(classified.potential);
+        classified.alternatives = withProduct(classified.alternatives);
+      }
+      filterForAggregation = { ...candidateFilter, _id: { $in: classified.ids } };
+      mongooseQuery.where({ _id: { $in: classified.ids } });
+      knowledge = {
+        counts: classified.counts, potential: classified.potential, alternatives: classified.alternatives,
+        required: Object.keys(searchPlan.knowledge.requirements), filters: classified.filters,
+        totals: { verified: classified.ids.length, potential: classified.counts.potential, alternatives: classified.counts.alternative },
+        displayed: { potential: classified.potential.length, alternatives: classified.alternatives.length },
+      };
+      knowledgeDone();
+    }
+    const facetsDone = timing.start("mongo_facets");
+    const summary = catalogueFacets(filterForAggregation).finally(facetsDone);
+    const totalCount = summary.then(result => result.total);
+    const mongoDone = timing.start("mongo_listing");
+    const [result, { facets }] = await Promise.all([
+      rank
+        ? paginateProducts({ filter: filterForAggregation, sort: sortOption, rank, page, limit, totalCount, onListingComplete: mongoDone })
+        : paginateQuery(page, limit, mongooseQuery, true, totalCount).finally(mongoDone),
+      summary,
     ]);
 
+    if (knowledge) {
+      knowledge.displayed.verified = result.data.length;
+      if (search && !result.total && knowledge.counts.noEvidence) {
+        logEventSafe({ type: "search_missing_evidence", query: search });
+      }
+    }
     if (search && result.total === 0) {
       logEventSafe({ type: "search_no_results", query: String(search) });
     }
-
-    res.status(200).json({
-      ...result,
-      facets: {
-        brands: brandFacets,
-        categories: categoryFacets,
-        priceRange: priceRange[0] || { min: 0, max: 0 },
-      },
-    });
+    const clarification = result.total === 0
+      ? searchPlan?.clarification ?? (searchPlan?.requiresEvidence ? "verifiedSpecs" : null)
+      : null;
+    const searchDetails = searchPlan?.understood || searchPlan?.exact ? {
+      mode: searchPlan.exact ? "identity" : searchPlan.understood.intent,
+      ...(searchPlan.exact ? { matchType: searchPlan.exact } : {}),
+      interpretation: searchPlan.understood,
+      clarification,
+      ...(knowledge ? { knowledge } : {}),
+    } : undefined;
+    timing.send({ ...result, facets, ...(searchDetails ? { searchDetails } : {}) });
   }
 );
 
@@ -785,6 +1062,9 @@ export const updateProduct = controllerWrapper(
   async (req, res) => {
     const { productId } = req.params;
     const updateData = req.body;
+    if (!updateData || Array.isArray(updateData)) {
+      return res.status(400).json({ success: false, message: "Expected product fields" });
+    }
     if (updateData.bulkPricing !== undefined) {
       updateData.bulkPricing = normalizeBulkPricing(updateData.bulkPricing);
     }
@@ -1153,6 +1433,9 @@ export const filterProducts = controllerWrapper(
       query.price = {};
       if (minPrice) query.price.$gte = Number(minPrice);
       if (maxPrice) query.price.$lte = Number(maxPrice);
+      if (searchPlan?.minPrice !== undefined) {
+        query.price.$gte = Math.max(query.price.$gte ?? 0, searchPlan.minPrice);
+      }
     }
     // Filter by attributes (array of {name, value})
     if (attributes) {
@@ -1317,21 +1600,18 @@ export const addProductReview = controllerWrapper(
     product.calculateRating();
     await product.save();
 
-    // Create notification for store owner about new review
-    const store = await mongoose
-      .model("Store")
-      .findById(product.store)
-      .populate("owner");
-    if (store && store.owner) {
-      const reviewer = await User.findById(userId);
-      await Notification.create({
-        user: store.owner._id,
-        title: "New Product Review",
-        message: `Your product "${product.name}" received a new review from ${
-          reviewer?.name || "A customer"
-        }`,
-        type: "review",
-      });
+    try {
+      const store = await Store.findById(product.store).select("owner");
+      if (store?.owner) {
+        await Notification.create({
+          user: store.owner,
+          title: "New Product Review",
+          message: `Your product "${product.name}" received a new review from ${req.user.name || "A customer"}`,
+          type: "product",
+        });
+      }
+    } catch (error) {
+      console.error("Could not notify the store of a saved review:", error.name);
     }
 
     logAudit(req, "review.created", "product", product._id, {

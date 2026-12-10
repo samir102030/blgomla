@@ -254,7 +254,7 @@ const Header: React.FC = () => {
       setSearching(false);
       return;
     }
-    let cancelled = false;
+    const request = new AbortController();
     const timer = setTimeout(async () => {
       setSearching(true);
       setShowDropdown(true);
@@ -263,8 +263,8 @@ const Header: React.FC = () => {
           products?: SuggestProduct[];
           brands?: SuggestRef[];
           categories?: SuggestRef[];
-        }>("/products/search-suggestions", { params: { q } });
-        if (!cancelled) {
+        }>("/products/search-suggestions", { params: { q }, signal: request.signal });
+        if (!request.signal.aborted) {
           setSuggestions({
             products: data.products || [],
             brands: data.brands || [],
@@ -272,13 +272,13 @@ const Header: React.FC = () => {
           });
         }
       } catch {
-        if (!cancelled) setSuggestions(EMPTY_SUGGESTIONS);
+        if (!request.signal.aborted) setSuggestions(EMPTY_SUGGESTIONS);
       } finally {
-        if (!cancelled) setSearching(false);
+        if (!request.signal.aborted) setSearching(false);
       }
     }, 250);
     return () => {
-      cancelled = true;
+      request.abort();
       clearTimeout(timer);
     };
   }, [searchQuery]);
@@ -656,7 +656,7 @@ const Header: React.FC = () => {
             min-w-0 lets the name give way rather than push them off the edge.
           */}
           <div className="flex-1 min-w-0 flex justify-center lg:flex-none lg:justify-start">
-          <Link to="/" className="mn-brand" aria-label={t("brand.homeLabel", "Belgomla home")}>
+          <Link to="/" className="mn-brand" aria-label={`${t("brand.wordmark", "belgomla")} Smart Solutions`}>
             <img
               className="mn-brand-mark"
               src="/manus/brand-symbol.webp"
@@ -817,6 +817,7 @@ const Header: React.FC = () => {
               /* Account is along the bottom on a phone. */
               <Link
                 to="/account"
+                aria-label={t("My Account")}
                 className="mn-icon-btn hidden lg:inline-flex"
               >
                 <UserCircleIcon className="w-5 h-5" />
@@ -825,6 +826,7 @@ const Header: React.FC = () => {
             {user && <NotificationBell />}
             <Link
               to="/wishlist"
+              aria-label={t("Wishlist")}
               className="mn-icon-btn"
             >
               <HeartIcon className="w-5 h-5" />

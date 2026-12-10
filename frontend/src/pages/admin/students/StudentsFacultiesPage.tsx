@@ -2,7 +2,8 @@ import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import toast from "react-hot-toast";
 import { useStudentStore, type Faculty } from "../../../stores/student.store";
-import { Card, Field, PageHead, btnPrimary, inputCls, useLocalName } from "./shared";
+import { Card, Field, PageHead } from "./shared";
+import { btnPrimary, inputCls, useLocalName } from "./sharedControls";
 
 /**
  * Who is allowed in.

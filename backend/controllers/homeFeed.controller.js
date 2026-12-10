@@ -14,15 +14,23 @@ const LIST_PROJECTION = {
   bulkPricing: 0,
 };
 
-const productListPipeline = (filter, sort, limit) => [
+const CARD_PROJECTION = {
+  name: 1, nameAr: 1, slug: 1, price: 1, saleActive: 1, salePercentage: 1,
+  stock: 1, soldCount: 1, rating: 1, featured: 1, brand: 1, category: 1, store: 1,
+  images: { $slice: [{ $ifNull: ["$images", []] }, 1] },
+  description: { $substrCP: [{ $ifNull: ["$description", ""] }, 0, 180] },
+  descriptionAr: { $substrCP: [{ $ifNull: ["$descriptionAr", ""] }, 0, 180] },
+};
+
+const productListPipeline = (filter, sort, limit, compact) => [
   // Every rail on the home page runs through here. The student shelf is a
   // different catalogue sold to a different audience, and the schema's find
   // hook cannot reach an aggregation, so it is excluded at the one point they
   // all share rather than in each of the five below.
-  { $match: { audience: { $ne: "electronics" }, ...filter } },
+  { $match: { audience: { $ne: "electronics" }, approvalStatus: "approved", ...filter } },
   { $sort: sort },
   { $limit: limit },
-  { $project: LIST_PROJECTION },
+  { $project: compact ? CARD_PROJECTION : LIST_PROJECTION },
   {
     $lookup: {
       from: "brands",
@@ -56,48 +64,53 @@ const productListPipeline = (filter, sort, limit) => [
 ];
 
 const queries = {
-  products: () =>
+  products: (compact) =>
     Product.aggregate(
       productListPipeline(
         { isActive: true, deleted: false, approvalStatus: "approved" },
         { createdAt: -1 },
-        12
+        12,
+        compact
       )
     ),
 
-  saleProducts: () =>
+  saleProducts: (compact) =>
     Product.aggregate(
       productListPipeline(
         { saleActive: true, isActive: true, deleted: false },
         { createdAt: -1 },
-        20
+        20,
+        compact
       )
     ),
 
-  newestProducts: () =>
+  newestProducts: (compact) =>
     Product.aggregate(
       productListPipeline(
         { isActive: true, deleted: false },
         { createdAt: -1 },
-        10
+        10,
+        compact
       )
     ),
 
-  bestSellers: () =>
+  bestSellers: (compact) =>
     Product.aggregate(
       productListPipeline(
         { isActive: true, deleted: false },
         { soldCount: -1 },
-        12
+        12,
+        compact
       )
     ),
 
-  topRated: () =>
+  topRated: (compact) =>
     Product.aggregate(
       productListPipeline(
         { isActive: true, deleted: false },
         { rating: -1 },
-        12
+        12,
+        compact
       )
     ),
 
@@ -166,7 +179,7 @@ const queries = {
 
 export const getHomeFeed = controllerWrapper("getHomeFeed", async (req, res) => {
   const keys = Object.keys(queries);
-  const settled = await Promise.allSettled(keys.map((k) => queries[k]()));
+  const settled = await Promise.allSettled(keys.map((k) => queries[k](req.query.compact === "1")));
 
   const data = {};
   const errors = {};

@@ -46,10 +46,16 @@ interface InsightsData {
   topSearches: Array<{ query: string; count: number }>;
   topViewed: Array<{ productId: string; name?: string; count: number }>;
   addToCartCount: number;
+  searchFunnel?: { searches: number; zeroResults: number; clicked: number; converted: number; abandoned: number; averageLatencyMs: number | null } | null;
+}
+interface RuntimeStats {
+  requests: number; errors: number; http5xxRate: number | null; databaseConnected: boolean;
+  uptimeSeconds: number; coldStarts: number; p95UpperMs: number | null; windowMinutes: number;
 }
 
 const VisitorAnalyticsPage: React.FC = () => {
   const { t } = useTranslation();
+  const [runtime, setRuntime] = useState<RuntimeStats | null>(null);
   const [period, setPeriod] = useState("30d");
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState<VisitorStatsData | null>(null);
@@ -83,6 +89,13 @@ const VisitorAnalyticsPage: React.FC = () => {
 
   useEffect(() => {
     fetchData();
+  }, [period]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get<RuntimeStats>("/release-insights/system-health", { signal: controller.signal })
+      .then(({ data }) => setRuntime(data)).catch(() => {});
+    return () => controller.abort();
   }, [period]);
 
   const deviceIcon = (type: string) => {
@@ -478,6 +491,33 @@ const VisitorAnalyticsPage: React.FC = () => {
         </div>
       </div>
 
+      {insights?.searchFunnel && <section className="rounded border bg-white p-4 text-gray-900">
+        <h2 className="font-semibold">{t("search.report.title", "Search activity")}</h2>
+        <dl className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-3">
+          {[
+            [t("search.report.searches", "Search attempts"), insights.searchFunnel.searches],
+            [t("search.report.empty", "No results"), insights.searchFunnel.zeroResults],
+            [t("search.report.clicked", "Result click"), insights.searchFunnel.clicked],
+            [t("search.report.converted", "Added to cart"), insights.searchFunnel.converted],
+            [t("search.report.abandoned", "Abandoned"), insights.searchFunnel.abandoned],
+            [t("search.report.latency", "Average latency (ms)"), insights.searchFunnel.averageLatencyMs?.toFixed(1) ?? "—"],
+          ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="font-semibold">{value}</dd></div>)}
+        </dl>
+      </section>}
+
+      {runtime && <section className="rounded border bg-white p-4 text-gray-900">
+        <h2 className="font-semibold">{t("runtime.report.title", "API health · current instance")}</h2>
+        <dl className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-3">
+          {[
+            [t("runtime.report.database", "Database connection"), runtime.databaseConnected ? t("runtime.report.connected", "Connected") : t("runtime.report.unavailable", "Unavailable")],
+            [t("runtime.report.requests", "Requests in window"), runtime.requests],
+            [t("runtime.report.errors", "HTTP 5xx"), runtime.errors],
+            [t("runtime.report.errorRate", "HTTP 5xx rate"), runtime.http5xxRate == null ? "—" : `${(runtime.http5xxRate * 100).toFixed(2)}%`],
+            [t("runtime.report.latency", "p95 upper bound (ms)"), runtime.p95UpperMs ?? "—"],
+            [t("runtime.report.coldStarts", "First requests"), runtime.coldStarts],
+          ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="font-semibold">{value}</dd></div>)}
+        </dl>
+      </section>}
       <PricingInsights />
     </div>
   );

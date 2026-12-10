@@ -29,6 +29,10 @@ export interface Product {
   _id: string;
   name: string;
   nameAr?: string;
+  slug?: string;
+  sku?: string;
+  metaTitle?: string;
+  metaDescription?: string;
   description?: string;
   descriptionAr?: string;
   price: number;

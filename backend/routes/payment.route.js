@@ -1,11 +1,12 @@
+import { matchesPaymentAmount } from "../utils/paymentReconciliation.js";
 import express from "express";
+import { isObjectIdOrHexString } from "mongoose";
 import { controllerWrapper } from "../utils/wrappers.js";
 import { verifyToken } from "../middleware/auth.middleware.js";
 import { reachesAllStores } from "../utils/permissions.js";
 import {
   createPayment,
   verifyStripeWebhook,
-  getStripePaymentIntent,
   verifyPaymobHmac,
   verifyTabbyWebhook,
   verifyTamaraWebhook,
@@ -18,6 +19,7 @@ import {
   isPaymentMethod,
   isConfigured,
   missingConfigFor,
+  normaliseMethod,
   paymentMethodStatus,
 } from "../config/paymentMethods.js";
 
@@ -43,6 +45,19 @@ const router = express.Router();
  * and still answers 200 — which is what stops the gateway retrying again.
  */
 const unpaid = (orderId) => ({ _id: orderId, isPaid: { $ne: true } });
+async function adjudicateReceipt(orderId, amount, currency, methods, extra = {}) {
+  if (!isObjectIdOrHexString(orderId)) return null;
+  const order = await Order.findById(orderId).select("totalPrice isPaid").lean();
+  if (!order || order.isPaid) return null;
+  if (!matchesPaymentAmount(order.totalPrice, amount, currency)) {
+    throw Object.assign(new Error("Received payment does not match the order amount or currency"), { status: 409 });
+  }
+  return {
+    ...unpaid(orderId), totalPrice: order.totalPrice, status: { $ne: "cancelled" },
+    paymentMethod: { $in: methods }, ...extra,
+  };
+}
+
 
 /**
  * GET /api/payments/methods
@@ -65,7 +80,8 @@ router.post(
   "/create-intent",
   verifyToken,
   controllerWrapper("createPaymentIntent", async (req, res) => {
-    const { orderId, paymentMethod } = req.body;
+    const { orderId } = req.body;
+    const paymentMethod = normaliseMethod(req.body.paymentMethod);
 
     if (!orderId || !paymentMethod) {
       return res.status(400).json({
@@ -79,6 +95,7 @@ router.post(
         .status(400)
         .json({ success: false, message: "That payment method is not one this shop takes." });
     }
+    if (!isObjectIdOrHexString(orderId)) return res.status(400).json({ success: false, message: "Invalid order reference" });
 
     /*
       A gateway whose credentials are not on this server cannot be completed,
@@ -113,6 +130,9 @@ router.post(
     if (order.user.toString() !== req.user._id.toString()) {
       return res.status(403).json({ success: false, message: "Unauthorized" });
     }
+    if (order.isPaid || order.status === "cancelled") {
+      return res.status(409).json({ success: false, message: "Order is not awaiting payment" });
+    }
 
     const user = await User.findById(req.user._id);
     const billingData = {
@@ -138,9 +158,20 @@ router.post(
         currency: "egp",
       });
 
-      // Update order with payment method
-      order.paymentMethod = paymentMethod;
-      await order.save();
+      const providerReference = payment.paymobOrderId == null ? "" : String(payment.paymobOrderId);
+      if ((paymentMethod === "paymob" || paymentMethod === "paymob_installment") && !providerReference) {
+        return res.status(502).json({ success: false, message: "Paymob did not return an order reference" });
+      }
+      const saved = await Order.updateOne(
+        { ...unpaid(order._id), status: { $ne: "cancelled" } },
+        {
+          $set: { paymentMethod },
+          ...(providerReference ? { $addToSet: { paymobOrderReferences: providerReference } } : {}),
+        },
+      );
+      if (saved.matchedCount === 0) {
+        return res.status(409).json({ success: false, message: "Order is not awaiting payment" });
+      }
 
       res.status(200).json({ success: true, payment });
     } catch (error) {
@@ -155,22 +186,21 @@ router.post(
  */
 router.post(
   "/webhook/stripe",
-  express.raw({ type: "application/json" }),
   controllerWrapper("stripeWebhook", async (req, res) => {
     const sig = req.headers["stripe-signature"];
 
     try {
-      const event = verifyStripeWebhook(req.body, sig);
+      const event = verifyStripeWebhook(req.rawBody, sig);
 
       if (event.type === "payment_intent.succeeded") {
         const paymentIntent = event.data.object;
         const orderId = paymentIntent.metadata?.orderId;
 
         if (orderId) {
-          // Claim it once — see the note above. A retry finds nothing and
-          // sends nothing.
+          const claim = await adjudicateReceipt(orderId, paymentIntent.amount_received, paymentIntent.currency, ["stripe"]);
+          if (!claim) return res.status(200).json({ received: true });
           const order = await Order.findOneAndUpdate(
-            unpaid(orderId),
+            claim,
             {
               isPaid: true,
               paidAt: new Date(),
@@ -190,6 +220,10 @@ router.post(
             { new: true }
           ).populate("orderItems.product");
 
+          if (!order && !(await Order.exists({ _id: orderId, isPaid: true }))) {
+            return res.status(409).json({ received: false, error: "Order is not awaiting this Stripe payment" });
+          }
+
           // Send confirmation email
           if (order) {
             const user = await User.findById(order.user);
@@ -203,7 +237,7 @@ router.post(
       res.status(200).json({ received: true });
     } catch (err) {
       console.error("[Stripe Webhook] Error:", err.message);
-      res.status(400).json({ error: err.message });
+      res.status(err.status === 409 ? 409 : 400).json({ error: err.message });
     }
   })
 );
@@ -238,10 +272,13 @@ router.post(
       const merchantOrderId = obj?.order?.merchant_order_id;
 
       if (merchantOrderId) {
-        // Claim it once — see the note above. A retry finds nothing and
-        // sends nothing.
+        const providerReference = obj.order?.id;
+        if (!providerReference) return res.status(409).json({ received: false, error: "Missing Paymob order reference" });
+        const claim = await adjudicateReceipt(merchantOrderId, obj.amount_cents, obj.currency,
+          ["paymob", "paymob_installment"], { paymobOrderReferences: String(providerReference) });
+        if (!claim) return res.status(200).json({ received: true });
         const order = await Order.findOneAndUpdate(
-          unpaid(merchantOrderId),
+          claim,
           {
             isPaid: true,
             paidAt: new Date(),
@@ -259,6 +296,9 @@ router.post(
           },
           { new: true }
         ).populate("orderItems.product");
+        if (!order && !(await Order.exists({ _id: merchantOrderId, isPaid: true }))) {
+          return res.status(409).json({ received: false, error: "Order is not awaiting this Paymob payment" });
+        }
 
         // Send confirmation email
         if (order) {
@@ -277,12 +317,10 @@ router.post(
 /**
  * POST /api/payments/webhook/tabby
  * Tabby callback — HMAC-signed by the merchant secret. We need the raw body
- * for the signature check, so the express.json() middleware is bypassed here
- * via express.raw and re-parsed locally.
+ * for the signature check. The app captures those bytes during JSON parsing.
  */
 router.post(
   "/webhook/tabby",
-  express.raw({ type: "application/json" }),
   controllerWrapper("tabbyWebhook", async (req, res) => {
     const sig = req.headers["x-tabby-signature"] || req.headers["tabby-signature"];
 
@@ -295,17 +333,12 @@ router.post(
         .status(503)
         .json({ received: false, error: "Webhook verification not configured" });
     }
-    if (!verifyTabbyWebhook(req.body, sig)) {
+    if (!Buffer.isBuffer(req.rawBody) || !verifyTabbyWebhook(req.rawBody, sig)) {
       console.warn("[Tabby Webhook] Rejected: invalid signature");
       return res.status(401).json({ received: false, error: "Invalid signature" });
     }
 
-    let payload;
-    try {
-      payload = JSON.parse(req.body.toString("utf8"));
-    } catch {
-      return res.status(400).json({ received: false, error: "Malformed JSON" });
-    }
+    const payload = req.body;
 
     const orderId = payload?.order?.reference_id;
     const status = payload?.status; // "AUTHORIZED" | "CLOSED" | "EXPIRED" | "REJECTED" | …

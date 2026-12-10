@@ -20,6 +20,9 @@ const DEFAULT_LIMIT = 10;
   and that one keeps them safe if the projection ever changes again.
 */
 const LIST_PROJECTION = {
+  searchSku: 0,
+  searchModels: 0,
+  searchEvidence: 0,
   reviews: 0,
   reviewRequests: 0,
   suggestedPrices: 0,
@@ -76,6 +79,8 @@ export async function paginateProducts({
   filter = {},
   sort = { createdAt: -1 },
   rank,
+  totalCount,
+  onListingComplete,
   page = DEFAULT_PAGE,
   limit = DEFAULT_LIMIT,
 } = {}) {
@@ -123,18 +128,16 @@ export async function paginateProducts({
     The count is its own query now that $facet is gone, running alongside under
     Promise.all, so the round trip costs what it did before.
   */
-  const [data, total] = await Promise.all([
-    Product.aggregate([
-      { $match: scoped },
-      ...(rank ? [{ $set: { catalogueRelevance: rank } }] : []),
-      { $sort: rank ? { catalogueRelevance: -1, ...sort } : sort },
-      { $skip: skip },
-      { $limit: limit },
-      { $project: rank ? { ...LIST_PROJECTION, catalogueRelevance: 0 } : LIST_PROJECTION },
-      ...lookupStages(),
-    ]).allowDiskUse(true),
-    Product.countDocuments(scoped),
-  ]);
+  const listing = Product.aggregate([
+    { $match: scoped },
+    ...(rank ? [{ $set: { catalogueRelevance: rank } }] : []),
+    { $sort: rank ? { catalogueRelevance: -1, ...sort } : sort },
+    { $skip: skip },
+    { $limit: limit },
+    { $project: rank ? { ...LIST_PROJECTION, catalogueRelevance: 0 } : LIST_PROJECTION },
+    ...lookupStages(),
+  ]).allowDiskUse(true).exec().finally(() => onListingComplete?.());
+  const [data, total] = await Promise.all([listing, totalCount ?? Product.countDocuments(scoped)]);
 
   const pages = Math.max(1, Math.ceil(total / limit));
 

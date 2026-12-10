@@ -1,3 +1,5 @@
+import { compareCatalogueEvidence } from "../controllers/catalogueCompare.controller.js";
+import { getCatalogueAliases, putCatalogueAlias } from "../controllers/catalogueAlias.controller.js";
 import express from "express";
 import {
   protectRoute,
@@ -113,6 +115,9 @@ router.get(
   validateGetAllProducts,
   getAllProducts,
 );
+router.get("/search-aliases", protectRoute, adminRoute, requirePermission("products.edit"), getCatalogueAliases);
+router.put("/search-aliases", protectRoute, adminRoute, requirePermission("products.edit"), putCatalogueAlias);
+router.post("/compare-evidence", compareCatalogueEvidence);
 router.get("/storefront", publicListCache, translateResponse, getStorefrontProducts);
 router.get("/search-suggestions", publicListCache, translateResponse, getSearchSuggestions);
 // Which brands the ticked categories actually hold. Cached like the other
@@ -211,29 +216,29 @@ router.post("/:productId/notify", subscribeStockAlert);
 // FEATURES & ATTRIBUTES
 // ═══════════════════════════════════════════════
 router.get("/:productId/features", getProductFeatures);
-router.post("/:productId/features", protectRoute, requirePermission("products.edit"), validateAddFeature, addProductFeature);
-router.put("/:productId/features", protectRoute, requirePermission("products.edit"), validateUpdateFeature, updateProductFeature);
-router.delete("/:productId/features/:featureId", protectRoute, requirePermission("products.edit"), deleteProductFeature);
+router.post("/:productId/features", protectRoute, requirePermission("products.edit"), requireProductAccess, validateAddFeature, addProductFeature);
+router.put("/:productId/features", protectRoute, requirePermission("products.edit"), requireProductAccess, validateUpdateFeature, updateProductFeature);
+router.delete("/:productId/features/:featureId", protectRoute, requirePermission("products.edit"), requireProductAccess, deleteProductFeature);
 
 router.get("/:productId/attributes", getProductAttributes);
-router.post("/:productId/attributes", protectRoute, requirePermission("products.edit"), validateAddAttribute, addProductAttribute);
-router.put("/:productId/attributes/:attributeId", protectRoute, requirePermission("products.edit"), validateUpdateAttribute, updateProductAttribute);
-router.delete("/:productId/attributes/:attributeId", protectRoute, requirePermission("products.edit"), deleteProductAttribute);
+router.post("/:productId/attributes", protectRoute, requirePermission("products.edit"), requireProductAccess, validateAddAttribute, addProductAttribute);
+router.put("/:productId/attributes/:attributeId", protectRoute, requirePermission("products.edit"), requireProductAccess, validateUpdateAttribute, updateProductAttribute);
+router.delete("/:productId/attributes/:attributeId", protectRoute, requirePermission("products.edit"), requireProductAccess, deleteProductAttribute);
 
 // ═══════════════════════════════════════════════
 // PRICE SUGGESTIONS
 // ═══════════════════════════════════════════════
 router.post("/:productId/suggest-price", suggestPrice);
-router.get("/:productId/price-suggestions", protectRoute, requirePermission("products.view"), getPriceSuggestions);
-router.put("/:productId/price-suggestions/:suggestionId", protectRoute, requirePermission("products.approve"), reviewPriceSuggestion);
+router.get("/:productId/price-suggestions", protectRoute, requirePermission("products.view"), requireProductAccess, getPriceSuggestions);
+router.put("/:productId/price-suggestions/:suggestionId", protectRoute, requirePermission("products.approve"), requireProductAccess, reviewPriceSuggestion);
 
 // ═══════════════════════════════════════════════
 // COMPETITOR PRICES
 // ═══════════════════════════════════════════════
 router.get("/:productId/competitor-prices", getCompetitorPrices);
-router.post("/:productId/competitor-prices", protectRoute, requirePermission("products.edit"), addCompetitorPrice);
-router.put("/:productId/competitor-prices/:competitorId", protectRoute, requirePermission("products.edit"), updateCompetitorPrice);
-router.delete("/:productId/competitor-prices/:competitorId", protectRoute, requirePermission("products.edit"), deleteCompetitorPrice);
+router.post("/:productId/competitor-prices", protectRoute, requirePermission("products.edit"), requireProductAccess, addCompetitorPrice);
+router.put("/:productId/competitor-prices/:competitorId", protectRoute, requirePermission("products.edit"), requireProductAccess, updateCompetitorPrice);
+router.delete("/:productId/competitor-prices/:competitorId", protectRoute, requirePermission("products.edit"), requireProductAccess, deleteCompetitorPrice);
 
 // ═══════════════════════════════════════════════
 // SINGLE PRODUCT (must be LAST)

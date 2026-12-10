@@ -90,7 +90,7 @@ const SalesPage: React.FC = () => {
 
   const exportModalData = (type: string) => {
     try {
-      let reportData: string[][] = [];
+      const reportData: string[][] = [];
       let filename = "";
 
       if (type === "sales" && salesTrend) {

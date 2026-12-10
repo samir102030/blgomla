@@ -64,7 +64,7 @@ const VendorStoreManagement: React.FC = () => {
         toast.success(t('vendor.storeCreatedSuccess'));
       }
       setIsEditing(false);
-    } catch (error) {
+    } catch {
       toast.error(t('vendor.storeFailedSave'));
     }
   };

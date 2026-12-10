@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { ExclamationTriangleIcon, MagnifyingGlassIcon } from "@heroicons/react/24/outline";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import ProductFilterSidebar from "./ProductFilterSidebar";
 import AdvertisementBanner from "./AdvertisementBanner";
 import PageHero from "./PageHero";
@@ -10,6 +10,7 @@ import { ProductCardSkeleton } from "./Skeleton";
 import { useCategoryStore } from "../stores/category.store";
 import { useTranslation } from "react-i18next";
 import { getBaseUnitPrice } from "../lib/pricing";
+import { recordSearch, recordSearchClick } from "../lib/analytics";
 import { axiosInstance } from "../lib/axios";
 
 /** The sidebar's vocabulary for sorting, in the server's words. */
@@ -21,6 +22,19 @@ const SORT_PARAM: Record<string, string> = {
   relevance: "relevance",
   name: "name_asc",
 };
+
+interface KnowledgeRow {
+    product: { _id: string; slug?: string; name: string; nameAr?: string; price: number };
+    missing: string[];
+}
+
+interface KnowledgeResult {
+  potential: KnowledgeRow[];
+  alternatives: KnowledgeRow[];
+  totals?: { verified: number; potential: number; alternatives: number };
+  displayed?: { verified: number; potential: number; alternatives: number };
+  filters?: { field: string; values: { value: string | number | boolean; count: number }[] }[];
+}
 
 interface FilterState {
   categories: string[];
@@ -44,31 +58,6 @@ const EMPTY_FILTERS: FilterState = {
   featured: false,
   onSale: false,
   inStock: false,
-};
-
-// Pick a string id whether the field is a populated object or a raw id.
-const idOf = (field: any): string => {
-  if (!field) return "";
-  if (typeof field === "object") return field._id || "";
-  return String(field);
-};
-
-// Recursively collect a category and all its descendants. Visited-set
-// prevents infinite loops if the DB has a parent-child cycle.
-//
-// The parent comparison goes through idOf: the categories endpoint populates
-// `parentCategory`, so matching it against a raw id found nothing and picking
-// a department showed only the products filed directly on it — which, in a
-// tree three levels deep, is usually none.
-const collectCategoryIds = (
-  rootId: string,
-  all: any[],
-  visited = new Set<string>()
-): string[] => {
-  if (visited.has(rootId)) return [];
-  visited.add(rootId);
-  const children = all.filter((c) => idOf(c.parentCategory) === rootId);
-  return [rootId, ...children.flatMap((c) => collectCategoryIds(c._id, all, visited))];
 };
 
 /**
@@ -123,7 +112,11 @@ const fromQuery = (params: URLSearchParams) => ({
 });
 
 const ProductsContent: React.FC = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const [knowledge, setKnowledge] = useState<KnowledgeResult>();
+  const [spellingMatch, setSpellingMatch] = useState(false);
+  const [clarification, setClarification] = useState<string>();
+  const [attempt, setAttempt] = useState<ReturnType<typeof recordSearch>>();
   const [searchParams, setSearchParams] = useSearchParams();
 
   /**
@@ -147,7 +140,10 @@ const ProductsContent: React.FC = () => {
     setSearchParams(toQuery(nextFilters, nextSort), { replace: true });
   };
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
-  const [currentPage, setCurrentPage] = useState(1);
+  const query = searchParams.toString();
+  const [pagination, setPagination] = useState({ query, page: 1 });
+  const currentPage = pagination.query === query ? pagination.page : 1;
+  const setCurrentPage = (page: number) => setPagination({ query, page });
   /**
    * A page holds whole rows, whatever the screen is.
    *
@@ -189,13 +185,6 @@ const ProductsContent: React.FC = () => {
     fetchCategories();
   }, [fetchBrands, fetchCategories]);
 
-  // Any change to the filters — from the sidebar or from the menu upstairs —
-  // starts the results again from the first page.
-  const query = searchParams.toString();
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [query]);
-
   // Build category-name lookup once so search can match by category name.
   const categoryNameById = useMemo(() => {
     const m = new Map<string, string>();
@@ -226,7 +215,7 @@ const ProductsContent: React.FC = () => {
    * rather than a substring of the fields that happened to be loaded.
    */
   useEffect(() => {
-    let cancelled = false;
+    const request = new AbortController();
 
     const params: Record<string, string | number> = {
       page: currentPage,
@@ -236,6 +225,8 @@ const ProductsContent: React.FC = () => {
     if (filters.categories.length) params.category = filters.categories.join(",");
     if (filters.brands.length) params.brand = filters.brands.join(",");
     if (filters.search.trim()) params.search = filters.search.trim();
+    const technical = new URLSearchParams(query).get("technical");
+    if (technical) params.technical = technical;
     if (filters.minPrice) params.minPrice = filters.minPrice;
     if (filters.maxPrice) params.maxPrice = filters.maxPrice;
     if (filters.rating) params.rating = filters.rating;
@@ -245,37 +236,46 @@ const ProductsContent: React.FC = () => {
 
     setLoading(true);
     setError(undefined);
+    setClarification(undefined);
+    setKnowledge(undefined);
+    const startedAt = performance.now();
 
     axiosInstance
-      .get("/products/storefront", { params })
+      .get("/products/storefront", { params, signal: request.signal })
       .then(({ data }: any) => {
-        if (cancelled) return;
-        setRows(data.data || []);
+        if (request.signal.aborted) return;
+        const products = data.data || [];
+        setRows(products);
+        setClarification(data.searchDetails?.clarification);
+        setKnowledge(data.searchDetails?.knowledge);
+        setSpellingMatch(data.searchDetails?.matchType === "spelling");
+        setAttempt(typeof params.search === "string"
+          ? recordSearch(params.search, data.total ?? 0, performance.now() - startedAt,
+            products.map((product: { _id: string }) => product._id))
+          : undefined);
         setTotalProducts(data.total ?? 0);
       })
       .catch((err: any) => {
-        if (cancelled) return;
+        if (request.signal.aborted) return;
         setRows([]);
         setTotalProducts(0);
         setError(err?.response?.data?.message || err.message);
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!request.signal.aborted) setLoading(false);
       });
 
     // `query` is the whole filter state and the sort, both of which live in the
     // address bar. Depending on it rather than on the objects derived from it
     // keeps this from re-firing on every render.
-    return () => {
-      cancelled = true;
-    };
+    return () => request.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, currentPage, pageSize]);
 
   const totalPages = Math.max(1, Math.ceil(totalProducts / pageSize));
   useEffect(() => {
-    if (currentPage > totalPages) setCurrentPage(totalPages);
-  }, [currentPage, totalPages]);
+    if (!loading && currentPage > totalPages) setPagination({ query, page: totalPages });
+  }, [currentPage, loading, query, totalPages]);
   const startIndex = (currentPage - 1) * pageSize;
   const endIndex = startIndex + rows.length;
   const currentProducts = rows;
@@ -479,15 +479,61 @@ const ProductsContent: React.FC = () => {
               </div>
             </div>
 
+            {!loading && spellingMatch && rows[0]?.name && (
+              <p className="mb-3 text-sm text-[var(--text-muted)]" aria-live="polite">
+                {t("searchKnowledge.spelling")}{" "}
+                <button type="button" className="font-medium underline" onClick={() => {
+                  const next = new URLSearchParams(searchParams);
+                  next.set("search", rows[0].name);
+                  next.delete("page");
+                  setSearchParams(next);
+                }}>
+                  <bdi>{rows[0].name}</bdi>
+                </button>
+              </p>
+            )}
+            {knowledge?.totals && knowledge.displayed && !loading && (
+              <p className="mb-3 rounded-lg bg-[var(--surface-2)] p-2 text-sm text-[var(--text-muted)]" aria-live="polite">
+                {t("searchKnowledge.counts", {
+                  verified: knowledge.displayed.verified, totalVerified: knowledge.totals.verified,
+                  potential: knowledge.displayed.potential, totalPotential: knowledge.totals.potential,
+                  alternatives: knowledge.totals.alternatives,
+                })}
+              </p>
+            )}
+            {knowledge && totalProducts > 0 && !loading && (
+              <h2 className="mb-3 mt-5 text-lg font-semibold">{t("searchKnowledge.verified")}</h2>
+            )}
+            {Boolean(knowledge?.filters?.length) && !loading && (
+              <label className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+                {t("searchKnowledge.filter")}
+                <select className="rounded-md border border-[var(--border)] p-2"
+                  value={searchParams.get("technical") || ""} onChange={event => {
+                    const next = new URLSearchParams(searchParams);
+                    if (event.target.value) next.set("technical", event.target.value);
+                    else next.delete("technical");
+                    setSearchParams(next, { replace: true });
+                  }}>
+                  <option value="">{t("searchKnowledge.allVerified")}</option>
+                  {knowledge?.filters?.map(({ field, values }) => (
+                    <optgroup key={field} label={t(`searchKnowledge.fields.${field}`, { defaultValue: field })}>
+                      {values.map(({ value, count }) => (
+                        <option key={String(value)} value={`${field}:${value}`}>{String(value)} ({count})</option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </label>
+            )}
             {/* Products Grid */}
-            <div className={
+            <div aria-busy={loading} className={
               viewMode === "grid"
                 ? "grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2.5 sm:gap-3 lg:gap-4"
                 : "flex flex-col gap-3"
             }>
               {loading ? (
                 Array.from({ length: pageSize }).map((_, i) => (
-                  <ProductCardSkeleton key={i} />
+                  <ProductCardSkeleton key={i} catalogue />
                 ))
               ) : error ? (
                 <div className="col-span-full text-center py-12">
@@ -499,6 +545,9 @@ const ProductsContent: React.FC = () => {
                   <ProductCard
                     key={product._id}
                     id={product._id!}
+                    slug={product.slug}
+                    onOpen={() => recordSearchClick(attempt, product._id)}
+                    priority={product === currentProducts[0]}
                     name={product.name}
                     nameAr={product.nameAr}
                     price={getBaseUnitPrice(product)}
@@ -522,7 +571,7 @@ const ProductsContent: React.FC = () => {
               <div className="flex justify-center mt-8">
                 <div className="flex items-center gap-1.5 bg-[var(--surface)] border border-[var(--border)] rounded-xl p-1.5 shadow-sm">
                   <button
-                    onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
+                    onClick={() => setCurrentPage(Math.max(currentPage - 1, 1))}
                     disabled={currentPage === 1}
                     aria-label={t("Previous page")}
                     className="px-3 py-2 rounded-lg text-sm font-medium text-[var(--text-muted)] hover:bg-[var(--surface-2)] disabled:opacity-30 disabled:cursor-not-allowed transition-all"
@@ -550,7 +599,7 @@ const ProductsContent: React.FC = () => {
                       </React.Fragment>
                     ))}
                   <button
-                    onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
+                    onClick={() => setCurrentPage(Math.min(currentPage + 1, totalPages))}
                     disabled={currentPage === totalPages}
                     aria-label={t("Next page")}
                     className="px-3 py-2 rounded-lg text-sm font-medium text-[var(--text-muted)] hover:bg-[var(--surface-2)] disabled:opacity-30 disabled:cursor-not-allowed transition-all"
@@ -561,15 +610,52 @@ const ProductsContent: React.FC = () => {
               </div>
             )}
 
+            {!loading && !error && Boolean(knowledge?.potential.length) && (
+              <section className="mt-8 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5" aria-labelledby="potential-search-heading">
+                <h2 id="potential-search-heading" className="text-lg font-semibold">{t("searchKnowledge.potential")}</h2>
+                <p className="mb-4 mt-1 text-sm text-[var(--text-muted)]">{t("searchKnowledge.explanation")}</p>
+                <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {knowledge?.potential.map(({ product, missing }) => (
+                    <li key={product._id} className="rounded-lg border border-[var(--border)] p-3 text-sm">
+                      <Link to={`/product/${product.slug || product._id}`} className="font-semibold hover:underline">
+                        {i18n.language.startsWith("ar") ? product.nameAr || product.name : product.name}
+                      </Link>
+                      <p className="mt-1 text-[var(--text-muted)]">
+                        {t("searchKnowledge.requiresCheck")}{" "}
+                        {[...new Set(missing.map(field => t(`searchKnowledge.fields.${field}`, { defaultValue: t("searchKnowledge.fields.other") })))].join(" · ")}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            {!loading && !error && Boolean(knowledge?.alternatives.length) && (
+              <details className="mt-4 rounded-lg border border-[var(--border)] p-4 text-sm">
+                <summary className="cursor-pointer font-semibold">{t("searchKnowledge.alternatives")}</summary>
+                <ul className="mt-2 space-y-2">
+                  {knowledge?.alternatives.map(({ product, missing }) => (
+                    <li key={product._id}>
+                      <Link to={`/product/${product.slug || product._id}`} className="underline">
+                        {i18n.language.startsWith("ar") ? product.nameAr || product.name : product.name}
+                      </Link>{" · "}
+                      {t("searchKnowledge.differences")}{" "}
+                      {missing.map(field => t(`searchKnowledge.fields.${field}`, { defaultValue: t("searchKnowledge.fields.other") })).join(" · ")}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
             {/* No Products */}
-            {totalProducts === 0 && !loading && (
+            {totalProducts === 0 && !loading && !error && !knowledge?.potential.length && (
               <div className="text-center py-16">
                 <div className="text-6xl mb-4"><MagnifyingGlassIcon className="w-9 h-9" aria-hidden="true" /></div>
                 <h3 className="text-lg font-bold text-[var(--text)] mb-2">
                   {t("No products found")}
                 </h3>
                 <p className="text-sm text-[var(--text-muted)] mb-4">
-                  {t("Try adjusting your filters or search terms.")}
+                  {clarification
+                    ? t(`searchClarification.${clarification}`, { defaultValue: t("Try adjusting your filters or search terms.") })
+                    : t("Try adjusting your filters or search terms.")}
                 </p>
                 <button
                   onClick={clearAll}

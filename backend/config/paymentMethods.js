@@ -40,13 +40,13 @@ export const ONLINE_METHODS = PAYMENT_METHODS.filter((m) => m !== "cod");
 /** What each gateway needs before it can do anything. */
 const REQUIRES = {
   cod: [],
-  stripe: ["STRIPE_SECRET_KEY"],
-  paymob: ["PAYMOB_API_KEY", "PAYMOB_INTEGRATION_ID", "PAYMOB_IFRAME_ID"],
+  stripe: ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"],
+  paymob: ["PAYMOB_API_KEY", "PAYMOB_INTEGRATION_ID", "PAYMOB_IFRAME_ID", "PAYMOB_HMAC_SECRET"],
   // The instalment flow falls back to the ordinary iframe when no separate one
   // is set, so it needs what Paymob needs and nothing more.
-  paymob_installment: ["PAYMOB_API_KEY", "PAYMOB_INTEGRATION_ID", "PAYMOB_IFRAME_ID"],
+  paymob_installment: ["PAYMOB_API_KEY", "PAYMOB_INTEGRATION_ID", "PAYMOB_IFRAME_ID", "PAYMOB_HMAC_SECRET"],
   tabby: ["TABBY_SECRET_KEY", "TABBY_MERCHANT_CODE"],
-  tamara: ["TAMARA_API_TOKEN"],
+  tamara: ["TAMARA_API_TOKEN", "TAMARA_NOTIFICATION_TOKEN"],
 };
 
 export const normaliseMethod = (value) => String(value || "").trim().toLowerCase();

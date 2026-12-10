@@ -66,6 +66,7 @@ const orderSchema = new mongoose.Schema(
       update_time: String,
       email_address: String,
     },
+    paymobOrderReferences: { type: [String], default: undefined, select: false },
     store: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Store",
